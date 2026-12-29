@@ -30,7 +30,7 @@ ParentEase is a role-based PWA-style desk for:
 | Bus Driver | `driver@parentease.ng` | `3333` |
 | Crèche Teacher | `creche@parentease.ng` | `4444` |
 
-Parents sign in with the WhatsApp number stored on the student record, then enter the 4-digit login code shown in the WhatsApp preview.
+Parents sign in with the WhatsApp number stored on the student record, then enter the 4-digit login code shown in the WhatsApp preview. Demo Fill buttons still populate the form, then submit through `POST /api/auth/login` so the server creates a real session cookie.
 
 ## Quick start
 
@@ -44,17 +44,20 @@ Open [http://localhost:3000](http://localhost:3000).
 ## Supabase setup
 
 1. Create a Supabase project.
-2. Copy `.env.local.example` to `.env.local` and paste your project URL and anon/publishable key.
-3. Run `schema.sql` in the Supabase SQL editor so `staff_accounts`, `bus_trips`, and the custody columns exist.
+2. Copy `.env.local.example` to `.env.local` and paste the project URL, anon key, service role key, and a long random `AUTH_SECRET`.
+3. Run `schema.sql` in the Supabase SQL editor so `school_id`, `staff_accounts`, `bus_trips`, and the custody columns exist.
 4. Restart `npm run dev`.
 
-The app reads and writes `students`, `scan_logs`, `care_logs`, `staff_accounts`, `school_profile`, and `bus_trips` through `@supabase/supabase-js`. School name and neighborhood can also be saved in the browser if the profile table is not yet available. Live bus GPS starts only while a child is in school-bus custody and stops when the last student is signed off.
+The browser never talks to Supabase directly. Authenticated Next.js API routes use the server-only service role client, read the signed `parentease_session` cookie, and filter every query by `school_id`. Parent routes only return children, logs, and bus trips that match the logged-in WhatsApp number.
+
+On Vercel, set `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `AUTH_SECRET`. Keep `SUPABASE_SERVICE_ROLE_KEY` and `AUTH_SECRET` server-only.
 
 ## Stack
 
 - Next.js App Router
 - Tailwind CSS
-- Supabase (`@supabase/supabase-js`)
+- Supabase (`@supabase/supabase-js`) on the server
+- `jose` signed HttpOnly session cookies
 - `qrcode.react` for student badges and pickup passes
 - `html5-qrcode` for rear-camera scanning
 - Leaflet and OpenStreetMap for custody-locked live bus tracking

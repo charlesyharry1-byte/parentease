@@ -17,10 +17,9 @@ import { useData } from "@/lib/data-context";
 import { formatNaira, formatTime } from "@/lib/format";
 import { tapHaptic } from "@/lib/session";
 import {
-  findStudentsByWhatsApp,
   getBusTripForRoute,
-  listStudentCareLogs,
-  listStudentScanLogs,
+  listParentChildren,
+  listParentStudentLogs,
   pickupPassQrValue,
 } from "@/lib/store";
 import type { BusTrip, CareLog, PickupPass, ScanLog, Student } from "@/lib/types";
@@ -152,7 +151,7 @@ function ParentModule() {
     let cancelled = false;
     void (async () => {
       try {
-        const matches = await findStudentsByWhatsApp(phone);
+        const matches = await listParentChildren();
         const nextTimelines: Record<string, TimelineItem[]> = {};
         for (const child of matches) {
           nextTimelines[child.id] = await buildTimeline(child);
@@ -207,7 +206,7 @@ function ParentModule() {
     async function loadTrips() {
       const next: Record<string, BusTrip | null> = {};
       for (const route of watchedRoutes) {
-        next[route] = await getBusTripForRoute(route);
+        next[route] = await getBusTripForRoute(route, true);
       }
       if (!cancelled) setTripsByRoute(next);
     }
@@ -563,10 +562,7 @@ function ParentModule() {
 }
 
 async function buildTimeline(student: Student): Promise<TimelineItem[]> {
-  const [scans, cares] = await Promise.all([
-    listStudentScanLogs(student.id),
-    listStudentCareLogs(student.id),
-  ]);
+  const { scanLogs: scans, careLogs: cares } = await listParentStudentLogs(student.id);
   const scanItems = scans.map((log: ScanLog) => ({
     id: `scan-${log.id}`,
     at: log.created_at,

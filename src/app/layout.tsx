@@ -39,16 +39,16 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${poppins.variable} ${poppins.className} h-full antialiased`}>
       <body className={`${poppins.className} min-h-full`}>
-        <DataProvider>
-          <AuthProvider>
+        <AuthProvider>
+          <DataProvider>
             <PwaRegister />
             <Suspense fallback={<SplashScreen />}>
               <SplashGate>
                 <AppShell>{children}</AppShell>
               </SplashGate>
             </Suspense>
-          </AuthProvider>
-        </DataProvider>
+          </DataProvider>
+        </AuthProvider>
       </body>
     </html>
   );

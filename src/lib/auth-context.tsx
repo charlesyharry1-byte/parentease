@@ -10,14 +10,14 @@ import {
   type ReactNode,
 } from "react";
 import { ROLE_HOME } from "./constants";
-import { clearSession, readSession, writeSession } from "./session";
+import { logoutWithApi, readServerSession } from "./store";
 import type { AppRole, SessionUser } from "./types";
 
 type AuthContextValue = {
   session: SessionUser | null;
   ready: boolean;
   login: (session: SessionUser) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
   homePath: string;
   canAccess: (roles: AppRole[]) => boolean;
 };
@@ -29,21 +29,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setSession(readSession());
+    let cancelled = false;
+    void readServerSession().then((next) => {
+      if (cancelled) return;
+      setSession(next);
       setReady(true);
-    }, 0);
-    return () => window.clearTimeout(timer);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const login = useCallback((next: SessionUser) => {
-    writeSession(next);
     setSession(next);
   }, []);
 
-  const logout = useCallback(() => {
-    clearSession();
-    setSession(null);
+  const logout = useCallback(async () => {
+    try {
+      await logoutWithApi();
+    } finally {
+      setSession(null);
+    }
   }, []);
 
   const value = useMemo<AuthContextValue>(

@@ -153,6 +153,7 @@ export type SessionUser = {
   phone?: string | null;
   bus_route?: string | null;
   studentIds?: string[];
+  schoolId?: string;
 };
 
 export type WhatsAppPreviewPayload = {

@@ -66,8 +66,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const nav = signedIn && session ? NAV[session.role] : [];
 
   function handleLogout() {
-    logout();
-    router.replace("/");
+    void logout().finally(() => {
+      router.replace("/");
+    });
   }
 
   if (!mounted) {

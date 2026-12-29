@@ -1,0 +1,799 @@
+import "server-only";
+
+import { CUSTODY } from "./constants";
+import { deriveCustodyFromScans } from "./custody";
+import { friendlyError } from "./errors";
+import {
+  generateOtp,
+  normalizePhone,
+  phonesMatch,
+  startOfTodayISO,
+  todayISODate,
+} from "./format";
+import {
+  mapBusTrip,
+  mapCare,
+  mapScan,
+  mapStaff,
+  mapStudent,
+  missingColumn,
+  missingRelation,
+  staffLoginFields,
+  type BusTripRow,
+  type CareRow,
+  type ScanRow,
+  type StaffRow,
+  type StudentRow,
+} from "./mappers";
+import {
+  DEFAULT_SCHOOL_PROFILE,
+  normalizeSchoolProfile,
+  type SchoolProfile,
+} from "./school-profile";
+import { getSupabaseServer } from "./supabaseServer";
+import { toDbRole, type SessionPayload } from "./auth-token";
+import type {
+  BusTrip,
+  CareLog,
+  NewStaffInput,
+  NewStudentInput,
+  PickupPass,
+  ScanAction,
+  ScanLog,
+  StaffAccount,
+  Student,
+} from "./types";
+
+export type CareLogInput = {
+  student_id: string;
+  category: CareLog["category"];
+  action: string;
+  temperature?: number | null;
+  note?: string | null;
+  urgent?: boolean;
+  logged_by?: string | null;
+};
+
+function raise(error: { message: string } | null): never {
+  throw new Error(friendlyError(error ?? new Error("Unknown database error")));
+}
+
+function withLiveCustodyColumns(patch: Record<string, unknown>): Record<string, unknown> {
+  const next = { ...patch };
+  if ("last_custody_at" in next && !("last_custody_time" in next)) {
+    next.last_custody_time = next.last_custody_at;
+  }
+  return next;
+}
+
+export function applyDerivedCustody(students: Student[], scans: ScanLog[]): Student[] {
+  return students.map((student) => {
+    if (student.last_custody_at || student.custody_status !== CUSTODY.home) {
+      return student;
+    }
+    const studentScans = scans.filter((log) => log.student_id === student.id);
+    if (studentScans.length === 0) return student;
+    const derived = deriveCustodyFromScans(studentScans);
+    return {
+      ...student,
+      custody_status: derived.status,
+      last_custody_holder: derived.holder,
+      last_custody_at: derived.at,
+    };
+  });
+}
+
+export async function findStaffForLogin(identifier: string, pin: string) {
+  const supabase = getSupabaseServer();
+  const { data, error } = await supabase.from("staff_accounts").select("*");
+  if (error) raise(error);
+  const needle = identifier.trim().toLowerCase();
+  const pinValue = pin.trim();
+  for (const row of (data ?? []) as StaffRow[]) {
+    const staff = staffLoginFields(row);
+    if (!staff) continue;
+    const emailMatch = staff.phoneOrEmail.toLowerCase() === needle;
+    const phoneMatch = phonesMatch(staff.phoneOrEmail, identifier);
+    if ((emailMatch || phoneMatch) && staff.accessPin === pinValue) {
+      return staff;
+    }
+  }
+  return null;
+}
+
+export async function findDemoParentWhatsApp(): Promise<string | null> {
+  const supabase = getSupabaseServer();
+  const { data, error } = await supabase
+    .from("students")
+    .select("parent_whatsapp")
+    .order("full_name")
+    .limit(1);
+  if (error) raise(error);
+  const phone = String(data?.[0]?.parent_whatsapp ?? "").trim();
+  return phone || null;
+}
+
+export async function findParentLogin(phone: string): Promise<{
+  schoolId: string;
+  parentWhatsapp: string;
+  parentName: string;
+  studentIds: string[];
+} | null> {
+  const supabase = getSupabaseServer();
+  const { data, error } = await supabase.from("students").select("*");
+  if (error) raise(error);
+  const matches = ((data ?? []) as StudentRow[]).filter((row) =>
+    phonesMatch(String(row.parent_whatsapp ?? ""), phone),
+  );
+  if (matches.length === 0) return null;
+  const schoolId = String(matches[0].school_id ?? "").trim();
+  if (!schoolId) return null;
+  const sameSchool = matches.filter(
+    (row) => String(row.school_id ?? "").trim() === schoolId,
+  );
+  return {
+    schoolId,
+    parentWhatsapp: normalizePhone(phone),
+    parentName: String(sameSchool[0].parent_name ?? "Parent"),
+    studentIds: sameSchool.map((row) => String(row.id)),
+  };
+}
+
+async function parentStudentIds(session: SessionPayload): Promise<string[]> {
+  const children = await listStudentsForSession(session);
+  return children.map((child) => child.id);
+}
+
+export async function listStudentsForSession(
+  session: SessionPayload,
+): Promise<Student[]> {
+  const supabase = getSupabaseServer();
+  const { data, error } = await supabase
+    .from("students")
+    .select("*")
+    .eq("school_id", session.schoolId)
+    .order("full_name");
+  if (error) raise(error);
+  const students = ((data ?? []) as StudentRow[]).map(mapStudent);
+  if (session.role === "parent") {
+    const phone = session.parentWhatsapp || "";
+    return students.filter((student) =>
+      phonesMatch(student.parent_whatsapp, phone),
+    );
+  }
+  return students;
+}
+
+export async function getStudentForSession(
+  session: SessionPayload,
+  id: string,
+): Promise<Student> {
+  const students = await listStudentsForSession(session);
+  const student = students.find((item) => item.id === id);
+  if (!student) {
+    throw new Error("That student is not available for this school account.");
+  }
+  return student;
+}
+
+export async function addStudent(
+  session: SessionPayload,
+  input: NewStudentInput,
+): Promise<Student> {
+  const payload: Record<string, unknown> = {
+    school_id: session.schoolId,
+    full_name: input.full_name.trim(),
+    class_section: input.section,
+    bus_route: input.bus_route?.trim() || null,
+    parent_name: input.parent_name.trim(),
+    parent_whatsapp: normalizePhone(input.parent_whatsapp),
+    term_fee: Number(input.term_fee) || 0,
+    fee_balance: Number(input.fee_balance) || 0,
+    authorized_pickups: input.authorized_pickups
+      .filter((person) => person.name.trim())
+      .map((person) => ({
+        name: person.name.trim(),
+        phone: normalizePhone(person.phone),
+        relationship: person.relationship?.trim() || undefined,
+      })),
+    pickup_otp: null,
+    custody_status: CUSTODY.home,
+    last_custody_holder: "Parent / Home",
+    last_custody_at: new Date().toISOString(),
+    last_custody_time: new Date().toISOString(),
+    active_pickup_pass: null,
+    can_self_dismiss: false,
+  };
+
+  const supabase = getSupabaseServer();
+  const first = await supabase.from("students").insert(payload).select("*").single();
+  if (!first.error) return mapStudent(first.data as StudentRow);
+  if (!missingColumn(first.error.message)) raise(first.error);
+
+  const retryPayload = { ...payload };
+  if (/last_custody_at/i.test(first.error.message)) delete retryPayload.last_custody_at;
+  if (/last_custody_time/i.test(first.error.message)) delete retryPayload.last_custody_time;
+  const retry = await supabase.from("students").insert(retryPayload).select("*").single();
+  if (!retry.error) return mapStudent(retry.data as StudentRow);
+  if (!missingColumn(retry.error.message)) raise(retry.error);
+
+  const fallbackPayload = { ...retryPayload };
+  delete fallbackPayload.custody_status;
+  delete fallbackPayload.last_custody_holder;
+  delete fallbackPayload.last_custody_at;
+  delete fallbackPayload.last_custody_time;
+  delete fallbackPayload.active_pickup_pass;
+  delete fallbackPayload.can_self_dismiss;
+  const fallback = await supabase
+    .from("students")
+    .insert(fallbackPayload)
+    .select("*")
+    .single();
+  if (fallback.error) raise(fallback.error);
+  return mapStudent(fallback.data as StudentRow);
+}
+
+export async function updateStudentForSession(
+  session: SessionPayload,
+  id: string,
+  patch: Record<string, unknown>,
+): Promise<Student> {
+  await getStudentForSession(session, id);
+  const supabase = getSupabaseServer();
+  const livePatch = withLiveCustodyColumns(patch);
+  const { data, error } = await supabase
+    .from("students")
+    .update(livePatch)
+    .eq("id", id)
+    .eq("school_id", session.schoolId)
+    .select("*")
+    .single();
+  if (!error) return mapStudent(data as StudentRow);
+  if (!missingColumn(error.message)) raise(error);
+
+  const retryPatch = { ...livePatch };
+  if (/last_custody_at/i.test(error.message)) delete retryPatch.last_custody_at;
+  if (/last_custody_time/i.test(error.message)) delete retryPatch.last_custody_time;
+  const retry = await supabase
+    .from("students")
+    .update(retryPatch)
+    .eq("id", id)
+    .eq("school_id", session.schoolId)
+    .select("*")
+    .single();
+  if (!retry.error) return mapStudent(retry.data as StudentRow);
+  if (!missingColumn(retry.error.message)) raise(retry.error);
+
+  const fallbackPatch = { ...retryPatch };
+  delete fallbackPatch.custody_status;
+  delete fallbackPatch.last_custody_holder;
+  delete fallbackPatch.last_custody_at;
+  delete fallbackPatch.last_custody_time;
+  delete fallbackPatch.active_pickup_pass;
+  delete fallbackPatch.can_self_dismiss;
+  if (Object.keys(fallbackPatch).length === 0) {
+    return getStudentForSession(session, id);
+  }
+  const fallback = await supabase
+    .from("students")
+    .update(fallbackPatch)
+    .eq("id", id)
+    .eq("school_id", session.schoolId)
+    .select("*")
+    .single();
+  if (fallback.error) raise(fallback.error);
+  return mapStudent(fallback.data as StudentRow);
+}
+
+async function selectScanLogs(
+  session: SessionPayload,
+  filter?: { studentId?: string; todayOnly?: boolean },
+): Promise<ScanLog[]> {
+  const allowedIds =
+    session.role === "parent" ? await parentStudentIds(session) : null;
+  if (session.role === "parent" && allowedIds && allowedIds.length === 0) return [];
+  if (filter?.studentId && allowedIds && !allowedIds.includes(filter.studentId)) {
+    return [];
+  }
+
+  const supabase = getSupabaseServer();
+  let query = supabase
+    .from("scan_logs")
+    .select("*, students(full_name)")
+    .eq("school_id", session.schoolId)
+    .order("created_at", { ascending: false });
+  if (filter?.studentId) query = query.eq("student_id", filter.studentId);
+  if (allowedIds) query = query.in("student_id", allowedIds);
+  if (filter?.todayOnly) query = query.gte("created_at", startOfTodayISO());
+  const joined = await query;
+  if (!joined.error) {
+    return ((joined.data ?? []) as ScanRow[]).map(mapScan);
+  }
+
+  let fallback = supabase
+    .from("scan_logs")
+    .select("*")
+    .eq("school_id", session.schoolId)
+    .order("created_at", { ascending: false });
+  if (filter?.studentId) fallback = fallback.eq("student_id", filter.studentId);
+  if (allowedIds) fallback = fallback.in("student_id", allowedIds);
+  if (filter?.todayOnly) fallback = fallback.gte("created_at", startOfTodayISO());
+  const plain = await fallback;
+  if (plain.error) raise(plain.error);
+  return ((plain.data ?? []) as ScanRow[]).map(mapScan);
+}
+
+async function selectCareLogs(
+  session: SessionPayload,
+  filter?: { studentId?: string; todayOnly?: boolean },
+): Promise<CareLog[]> {
+  const allowedIds =
+    session.role === "parent" ? await parentStudentIds(session) : null;
+  if (session.role === "parent" && allowedIds && allowedIds.length === 0) return [];
+  if (filter?.studentId && allowedIds && !allowedIds.includes(filter.studentId)) {
+    return [];
+  }
+
+  const supabase = getSupabaseServer();
+  let query = supabase
+    .from("care_logs")
+    .select("*, students(full_name)")
+    .eq("school_id", session.schoolId)
+    .order("created_at", { ascending: false });
+  if (filter?.studentId) query = query.eq("student_id", filter.studentId);
+  if (allowedIds) query = query.in("student_id", allowedIds);
+  if (filter?.todayOnly) query = query.gte("created_at", startOfTodayISO());
+  const joined = await query;
+  if (!joined.error) {
+    return ((joined.data ?? []) as CareRow[]).map(mapCare);
+  }
+
+  let fallback = supabase
+    .from("care_logs")
+    .select("*")
+    .eq("school_id", session.schoolId)
+    .order("created_at", { ascending: false });
+  if (filter?.studentId) fallback = fallback.eq("student_id", filter.studentId);
+  if (allowedIds) fallback = fallback.in("student_id", allowedIds);
+  if (filter?.todayOnly) fallback = fallback.gte("created_at", startOfTodayISO());
+  const plain = await fallback;
+  if (plain.error) raise(plain.error);
+  return ((plain.data ?? []) as CareRow[]).map(mapCare);
+}
+
+export async function listTodayScanLogs(session: SessionPayload): Promise<ScanLog[]> {
+  return selectScanLogs(session, { todayOnly: true });
+}
+
+export async function listStudentScanLogs(
+  session: SessionPayload,
+  studentId: string,
+): Promise<ScanLog[]> {
+  await getStudentForSession(session, studentId);
+  const logs = await selectScanLogs(session, { studentId, todayOnly: true });
+  return logs.slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
+}
+
+export async function addScanLog(
+  session: SessionPayload,
+  input: {
+    student_id: string;
+    action: ScanAction;
+    picked_up_by?: string | null;
+  },
+): Promise<ScanLog> {
+  await getStudentForSession(session, input.student_id);
+  const supabase = getSupabaseServer();
+  const payload = {
+    school_id: session.schoolId,
+    student_id: input.student_id,
+    event_type: input.action,
+    picked_up_by: input.picked_up_by ?? null,
+    alert_status: "WhatsApp Sent",
+  };
+  const { data, error } = await supabase
+    .from("scan_logs")
+    .insert(payload)
+    .select("*, students(full_name)")
+    .single();
+  if (error) {
+    const fallback = await supabase.from("scan_logs").insert(payload).select("*").single();
+    if (fallback.error) raise(fallback.error);
+    return mapScan(fallback.data as ScanRow);
+  }
+  return mapScan(data as ScanRow);
+}
+
+export async function transferCustody(
+  session: SessionPayload,
+  input: {
+    student_id: string;
+    action: ScanAction;
+    status: string;
+    holder: string;
+  },
+): Promise<{ student: Student; log: ScanLog }> {
+  const log = await addScanLog(session, {
+    student_id: input.student_id,
+    action: input.action,
+    picked_up_by: input.holder,
+  });
+  const student = await updateStudentForSession(session, input.student_id, {
+    custody_status: input.status,
+    last_custody_holder: input.holder,
+    last_custody_at: log.created_at,
+    last_custody_time: log.created_at,
+  });
+  return {
+    student: {
+      ...student,
+      custody_status: input.status,
+      last_custody_holder: input.holder,
+      last_custody_at: log.created_at,
+    },
+    log,
+  };
+}
+
+export async function listTodayCareLogs(session: SessionPayload): Promise<CareLog[]> {
+  return selectCareLogs(session, { todayOnly: true });
+}
+
+export async function listStudentCareLogs(
+  session: SessionPayload,
+  studentId: string,
+): Promise<CareLog[]> {
+  await getStudentForSession(session, studentId);
+  const logs = await selectCareLogs(session, { studentId, todayOnly: true });
+  return logs.slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
+}
+
+function carePayload(session: SessionPayload, input: CareLogInput) {
+  const notes = [
+    input.action,
+    input.temperature != null ? `${input.temperature.toFixed(1)}°C` : null,
+    input.note?.trim() || null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return {
+    school_id: session.schoolId,
+    student_id: input.student_id,
+    category: input.category,
+    status: input.urgent ? "urgent" : "logged",
+    notes,
+    logged_by: input.logged_by || session.fullName || "Class Teacher",
+  };
+}
+
+export async function addCareLogs(
+  session: SessionPayload,
+  inputs: CareLogInput[],
+): Promise<CareLog[]> {
+  if (inputs.length === 0) return [];
+  for (const input of inputs) {
+    await getStudentForSession(session, input.student_id);
+  }
+  const payloads = inputs.map((input) => carePayload(session, input));
+  const supabase = getSupabaseServer();
+  const { data, error } = await supabase
+    .from("care_logs")
+    .insert(payloads)
+    .select("*, students(full_name)");
+  if (!error) {
+    return ((data ?? []) as CareRow[]).map(mapCare);
+  }
+
+  const fallback = await supabase.from("care_logs").insert(payloads).select("*");
+  if (fallback.error) raise(fallback.error);
+  return ((fallback.data ?? []) as CareRow[]).map(mapCare);
+}
+
+export async function generatePickupOtp(
+  session: SessionPayload,
+  studentId: string,
+): Promise<string> {
+  const otp = generateOtp();
+  await updateStudentForSession(session, studentId, { pickup_otp: otp });
+  return otp;
+}
+
+export async function verifyPickupOtp(
+  session: SessionPayload,
+  studentId: string,
+  otp: string,
+): Promise<boolean> {
+  const student = await getStudentForSession(session, studentId);
+  const value = otp.trim();
+  if (student.pickup_otp && student.pickup_otp === value) return true;
+  const pass = student.active_pickup_pass;
+  return Boolean(
+    pass && pass.valid_on === todayISODate() && pass.pin === value,
+  );
+}
+
+export async function createPickupPass(
+  session: SessionPayload,
+  studentId: string,
+  input: { name: string; phone: string; relationship: string },
+): Promise<PickupPass> {
+  const pass: PickupPass = {
+    name: input.name.trim(),
+    phone: normalizePhone(input.phone),
+    relationship: input.relationship.trim() || "Pickup assistant",
+    pin: generateOtp(),
+    token: crypto.randomUUID(),
+    valid_on: todayISODate(),
+    created_at: new Date().toISOString(),
+  };
+  await updateStudentForSession(session, studentId, {
+    active_pickup_pass: pass,
+    pickup_otp: pass.pin,
+  });
+  return pass;
+}
+
+export async function payFeeBalance(
+  session: SessionPayload,
+  studentId: string,
+): Promise<Student> {
+  return updateStudentForSession(session, studentId, { fee_balance: 0 });
+}
+
+export async function setSelfDismiss(
+  session: SessionPayload,
+  studentId: string,
+  canSelfDismiss: boolean,
+): Promise<Student> {
+  return updateStudentForSession(session, studentId, {
+    can_self_dismiss: canSelfDismiss,
+  });
+}
+
+export async function listStaff(session: SessionPayload): Promise<StaffAccount[]> {
+  const supabase = getSupabaseServer();
+  const { data, error } = await supabase
+    .from("staff_accounts")
+    .select("*")
+    .eq("school_id", session.schoolId)
+    .order("full_name");
+  if (error) raise(error);
+  return ((data ?? []) as StaffRow[]).map(mapStaff);
+}
+
+export async function addStaff(
+  session: SessionPayload,
+  input: NewStaffInput,
+): Promise<StaffAccount> {
+  const contact =
+    input.email?.trim().toLowerCase() ||
+    (input.phone ? normalizePhone(input.phone) : "");
+  if (!contact) {
+    throw new Error("Enter a staff email or phone number.");
+  }
+  const supabase = getSupabaseServer();
+  const { data, error } = await supabase
+    .from("staff_accounts")
+    .insert({
+      school_id: session.schoolId,
+      full_name: input.full_name.trim(),
+      phone_or_email: contact,
+      access_pin: input.pin.trim(),
+      role: toDbRole(input.role),
+      assigned_route_or_class: input.bus_route?.trim() || null,
+    })
+    .select("*")
+    .single();
+  if (error) raise(error);
+  return mapStaff(data as StaffRow);
+}
+
+export async function deleteStaff(session: SessionPayload, id: string): Promise<void> {
+  const supabase = getSupabaseServer();
+  const { error } = await supabase
+    .from("staff_accounts")
+    .delete()
+    .eq("id", id)
+    .eq("school_id", session.schoolId);
+  if (error) raise(error);
+}
+
+export async function loadSchoolProfile(
+  session?: SessionPayload | null,
+): Promise<SchoolProfile> {
+  try {
+    const supabase = getSupabaseServer();
+    let query = supabase
+      .from("school_profile")
+      .select("school_name, neighborhood, school_id, id");
+    if (session?.schoolId) {
+      query = query.eq("school_id", session.schoolId);
+    }
+    const { data, error } = await query.maybeSingle();
+    if (error) {
+      if (missingRelation(error.message) || missingColumn(error.message)) {
+        return { ...DEFAULT_SCHOOL_PROFILE };
+      }
+      throw new Error(friendlyError(error));
+    }
+    if (!data) return { ...DEFAULT_SCHOOL_PROFILE };
+    return normalizeSchoolProfile({
+      school_name: String(data.school_name ?? DEFAULT_SCHOOL_PROFILE.school_name),
+      neighborhood: String(data.neighborhood ?? ""),
+    });
+  } catch {
+    return { ...DEFAULT_SCHOOL_PROFILE };
+  }
+}
+
+export async function saveSchoolProfile(
+  session: SessionPayload,
+  input: Partial<SchoolProfile>,
+): Promise<SchoolProfile> {
+  const next = normalizeSchoolProfile(input);
+  try {
+    const supabase = getSupabaseServer();
+    const { error } = await supabase.from("school_profile").upsert({
+      id: session.schoolId,
+      school_id: session.schoolId,
+      school_name: next.school_name,
+      neighborhood: next.neighborhood,
+      updated_at: new Date().toISOString(),
+    });
+    if (error && !missingRelation(error.message) && !missingColumn(error.message)) {
+      throw new Error(friendlyError(error));
+    }
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      !missingRelation(err.message) &&
+      !missingColumn(err.message)
+    ) {
+      throw err;
+    }
+  }
+  return next;
+}
+
+async function findTripByRoute(
+  session: SessionPayload,
+  routeName: string,
+): Promise<BusTrip | null> {
+  const supabase = getSupabaseServer();
+  const { data, error } = await supabase
+    .from("bus_trips")
+    .select("*")
+    .eq("school_id", session.schoolId)
+    .eq("route_name", routeName)
+    .order("last_updated", { ascending: false })
+    .limit(1);
+  if (error) {
+    if (missingRelation(error.message) || missingColumn(error.message)) return null;
+    raise(error);
+  }
+  const row = ((data ?? []) as BusTripRow[])[0];
+  return row ? mapBusTrip(row) : null;
+}
+
+export async function getBusTripForRoute(
+  session: SessionPayload,
+  routeName: string | null | undefined,
+): Promise<BusTrip | null> {
+  const route = routeName?.trim();
+  if (!route) return null;
+  if (session.role === "parent") {
+    const children = await listStudentsForSession(session);
+    const allowed = children.some(
+      (child) => child.bus_route?.trim().toLowerCase() === route.toLowerCase(),
+    );
+    if (!allowed) return null;
+  }
+  return findTripByRoute(session, route);
+}
+
+export async function startBusTrip(
+  session: SessionPayload,
+  input: { route_name: string; driver_name: string },
+): Promise<BusTrip | null> {
+  const supabase = getSupabaseServer();
+  const existing = await findTripByRoute(session, input.route_name);
+  const payload = {
+    school_id: session.schoolId,
+    route_name: input.route_name,
+    driver_name: input.driver_name,
+    is_active: true,
+    last_updated: new Date().toISOString(),
+  };
+  if (existing) {
+    const { data, error } = await supabase
+      .from("bus_trips")
+      .update(payload)
+      .eq("id", existing.id)
+      .eq("school_id", session.schoolId)
+      .select("*")
+      .single();
+    if (error) raise(error);
+    return mapBusTrip(data as BusTripRow);
+  }
+  const { data, error } = await supabase
+    .from("bus_trips")
+    .insert(payload)
+    .select("*")
+    .single();
+  if (error) raise(error);
+  return mapBusTrip(data as BusTripRow);
+}
+
+export async function updateBusTripLocation(
+  session: SessionPayload,
+  input: {
+    route_name: string;
+    driver_name: string;
+    latitude: number;
+    longitude: number;
+    speed_kmh: number;
+  },
+): Promise<void> {
+  const supabase = getSupabaseServer();
+  const existing = await findTripByRoute(session, input.route_name);
+  const payload = {
+    school_id: session.schoolId,
+    route_name: input.route_name,
+    driver_name: input.driver_name,
+    is_active: true,
+    latitude: input.latitude,
+    longitude: input.longitude,
+    speed_kmh: input.speed_kmh,
+    last_updated: new Date().toISOString(),
+  };
+  if (existing) {
+    const { error } = await supabase
+      .from("bus_trips")
+      .update(payload)
+      .eq("id", existing.id)
+      .eq("school_id", session.schoolId);
+    if (error) raise(error);
+    return;
+  }
+  const { error } = await supabase.from("bus_trips").insert(payload);
+  if (error) raise(error);
+}
+
+export async function stopBusTrip(
+  session: SessionPayload,
+  routeName: string,
+): Promise<void> {
+  const existing = await findTripByRoute(session, routeName);
+  if (!existing) return;
+  const supabase = getSupabaseServer();
+  const { error } = await supabase
+    .from("bus_trips")
+    .update({
+      is_active: false,
+      latitude: null,
+      longitude: null,
+      speed_kmh: null,
+      last_updated: new Date().toISOString(),
+    })
+    .eq("id", existing.id)
+    .eq("school_id", session.schoolId);
+  if (error) raise(error);
+}
+
+export async function loadDesk(session: SessionPayload) {
+  const [students, scanLogs, careLogs, staff, schoolProfile] = await Promise.all([
+    listStudentsForSession(session),
+    listTodayScanLogs(session),
+    listTodayCareLogs(session),
+    session.role === "admin" ? listStaff(session) : Promise.resolve([] as StaffAccount[]),
+    loadSchoolProfile(session),
+  ]);
+  return {
+    students: applyDerivedCustody(students, scanLogs),
+    scanLogs,
+    careLogs,
+    staff,
+    schoolProfile,
+  };
+}

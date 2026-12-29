@@ -9,7 +9,6 @@ const legacyEnvSchoolName = ["parentease partner school", "school portal"].inclu
 export const SCHOOL_NAME =
   envSchoolName && !legacyEnvSchoolName ? envSchoolName : DEFAULT_SCHOOL_NAME;
 
-export const SESSION_KEY = "parentease.session";
 export const PARENT_OTP_KEY = "parentease.parentOtp";
 
 export const ROLE_HOME: Record<AppRole, string> = {

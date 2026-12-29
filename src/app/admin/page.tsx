@@ -371,7 +371,7 @@ function AdminModule() {
               <div>
                 <p className="font-semibold">{account.full_name}</p>
                 <p className="text-xs text-muted">
-                  {account.role} · {account.email || account.phone} · PIN {account.pin}
+                  {account.role} · {account.email || account.phone}
                 </p>
               </div>
               {account.id.startsWith("demo-") ? null : (

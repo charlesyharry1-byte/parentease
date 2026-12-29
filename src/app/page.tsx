@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Bus,
@@ -16,7 +16,7 @@ import { useData } from "@/lib/data-context";
 import { schoolDisplayLine } from "@/lib/school-profile";
 import { generateOtp } from "@/lib/format";
 import { tapHaptic } from "@/lib/session";
-import { findStudentsByWhatsApp, loginParent, loginStaff } from "@/lib/store";
+import { checkParentWhatsApp, loadDemoParentWhatsApp, loginWithApi } from "@/lib/store";
 import type { AppRole } from "@/lib/types";
 import { parentLoginOtpMessage } from "@/lib/whatsapp";
 
@@ -61,7 +61,7 @@ const ROLES: {
 export default function LoginPage() {
   const router = useRouter();
   const { login } = useAuth();
-  const { notify, showWhatsApp, students, schoolProfile } = useData();
+  const { notify, showWhatsApp, schoolProfile } = useData();
   const [role, setRole] = useState<AppRole>("admin");
   const [identifier, setIdentifier] = useState("");
   const [pin, setPin] = useState("");
@@ -69,19 +69,16 @@ export default function LoginPage() {
   const [otpSent, setOtpSent] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const parentShortcutPhone = useMemo(
-    () => students[0]?.parent_whatsapp || "",
-    [students],
-  );
-
   function fillRoleShortcut(nextRole: AppRole) {
     tapHaptic();
     setRole(nextRole);
     setOtp("");
     setOtpSent(false);
     if (nextRole === "parent") {
-      setIdentifier(parentShortcutPhone);
       setPin("");
+      void loadDemoParentWhatsApp()
+        .then((phone) => setIdentifier(phone))
+        .catch(() => setIdentifier(""));
       return;
     }
     const staff = DEMO_STAFF.find((item) => item.role === nextRole);
@@ -96,10 +93,7 @@ export default function LoginPage() {
     try {
       if (role === "parent") {
         if (!otpSent) {
-          const matches = await findStudentsByWhatsApp(identifier);
-          if (matches.length === 0) {
-            throw new Error("No student is linked to that WhatsApp number.");
-          }
+          const match = await checkParentWhatsApp(identifier);
           const code = generateOtp();
           window.sessionStorage.setItem(
             PARENT_OTP_KEY,
@@ -107,8 +101,8 @@ export default function LoginPage() {
           );
           setOtpSent(true);
           showWhatsApp({
-            toName: matches[0].parent_name,
-            toPhone: matches[0].parent_whatsapp,
+            toName: match.parentName,
+            toPhone: match.parentWhatsapp,
             title: "Parent Login Code",
             message: parentLoginOtpMessage(code),
           });
@@ -122,16 +116,20 @@ export default function LoginPage() {
         if (!parsed || parsed.code !== otp.trim()) {
           throw new Error("That login code is not correct.");
         }
-        const session = await loginParent(identifier);
+        const session = await loginWithApi({
+          role: "parent",
+          parent_whatsapp: identifier,
+        });
         login(session);
         router.replace(ROLE_HOME.parent);
         return;
       }
 
-      const session = await loginStaff(identifier, pin);
-      if (session.role !== role) {
-        throw new Error("That account belongs to a different staff role.");
-      }
+      const session = await loginWithApi({
+        role: role === "gate" ? "security" : role,
+        phone_or_email: identifier,
+        access_pin: pin,
+      });
       login(session);
       router.replace(ROLE_HOME[session.role]);
     } catch (err) {

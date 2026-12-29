@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CheckSquare, DoorOpen, GraduationCap, HeartPulse, Send, Square } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
@@ -71,6 +71,7 @@ function TeacherModule() {
     recordCustody,
     showWhatsApp,
     notify,
+    refresh,
   } = useData();
   const [band, setBand] = useState<ClassBand>("creche");
   const [active, setActive] = useState<Student | null>(null);
@@ -95,6 +96,11 @@ function TeacherModule() {
     [classStudents, selectedIds],
   );
   const batchActions = batchActionsFor(band);
+
+  useEffect(() => {
+    if (!ready) return;
+    void refresh({ silent: true });
+  }, [ready, refresh]);
 
   const todayCount = (studentId: string) =>
     careLogs.filter((log) => log.student_id === studentId && log.category !== "digest")

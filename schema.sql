@@ -78,6 +78,17 @@ create table if not exists public.staff_accounts (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.school_profile (
+  id text primary key default 'default',
+  school_name text not null default 'ParentEase Partner School',
+  neighborhood text not null default '',
+  updated_at timestamptz not null default now()
+);
+
+insert into public.school_profile (id, school_name, neighborhood)
+values ('default', 'ParentEase Partner School', '')
+on conflict (id) do nothing;
+
 create unique index if not exists staff_accounts_email_idx
   on public.staff_accounts (lower(email))
   where email is not null;
@@ -89,6 +100,7 @@ alter table public.students enable row level security;
 alter table public.scan_logs enable row level security;
 alter table public.care_logs enable row level security;
 alter table public.staff_accounts enable row level security;
+alter table public.school_profile enable row level security;
 
 drop policy if exists "Public read students" on public.students;
 drop policy if exists "Public insert students" on public.students;
@@ -130,11 +142,22 @@ create policy "Public insert staff_accounts" on public.staff_accounts for insert
 create policy "Public update staff_accounts" on public.staff_accounts for update using (true) with check (true);
 create policy "Public delete staff_accounts" on public.staff_accounts for delete using (true);
 
+drop policy if exists "Public read school_profile" on public.school_profile;
+drop policy if exists "Public insert school_profile" on public.school_profile;
+drop policy if exists "Public update school_profile" on public.school_profile;
+drop policy if exists "Public delete school_profile" on public.school_profile;
+
+create policy "Public read school_profile" on public.school_profile for select using (true);
+create policy "Public insert school_profile" on public.school_profile for insert with check (true);
+create policy "Public update school_profile" on public.school_profile for update using (true) with check (true);
+create policy "Public delete school_profile" on public.school_profile for delete using (true);
+
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on public.students to anon, authenticated;
 grant select, insert, update, delete on public.scan_logs to anon, authenticated;
 grant select, insert, update, delete on public.care_logs to anon, authenticated;
 grant select, insert, update, delete on public.staff_accounts to anon, authenticated;
+grant select, insert, update, delete on public.school_profile to anon, authenticated;
 
 insert into public.staff_accounts (full_name, email, phone, pin, role, bus_route)
 select 'School Proprietor', 'admin@parentease.ng', '+2348000001111', '1111', 'admin', null

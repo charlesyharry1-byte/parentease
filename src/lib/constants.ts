@@ -1,7 +1,7 @@
 import type { AppRole, CareCategory, ScanAction, StaffRole } from "./types";
 
 export const SCHOOL_NAME =
-  process.env.NEXT_PUBLIC_SCHOOL_NAME || "ParentEase Academy, Lekki";
+  process.env.NEXT_PUBLIC_SCHOOL_NAME || "ParentEase Partner School";
 
 export const SESSION_KEY = "parentease.session";
 export const PARENT_OTP_KEY = "parentease.parentOtp";
@@ -39,21 +39,21 @@ export const DEMO_STAFF = [
   },
   {
     role: "gate" as const,
-    label: "Gate",
+    label: "Gate Security",
     email: "gate@parentease.ng",
     pin: "2222",
     name: "Gate Security",
   },
   {
     role: "driver" as const,
-    label: "Driver",
+    label: "Bus Driver",
     email: "driver@parentease.ng",
     pin: "3333",
     name: "School Bus Driver",
   },
   {
     role: "teacher" as const,
-    label: "Teacher",
+    label: "Teacher/Crèche",
     email: "creche@parentease.ng",
     pin: "4444",
     name: "Class Teacher",

@@ -11,9 +11,10 @@ import {
   Users,
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
-import { DEMO_STAFF, PARENT_OTP_KEY, ROLE_HOME, SCHOOL_NAME } from "@/lib/constants";
+import { DEMO_STAFF, PARENT_OTP_KEY, ROLE_HOME } from "@/lib/constants";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/data-context";
+import { schoolDisplayLine } from "@/lib/school-profile";
 import { generateOtp } from "@/lib/format";
 import { tapHaptic } from "@/lib/session";
 import { findStudentsByWhatsApp, loginParent, loginStaff } from "@/lib/store";
@@ -61,7 +62,7 @@ const ROLES: {
 export default function LoginPage() {
   const router = useRouter();
   const { login } = useAuth();
-  const { notify, showWhatsApp, students } = useData();
+  const { notify, showWhatsApp, students, schoolProfile } = useData();
   const [role, setRole] = useState<AppRole>("admin");
   const [identifier, setIdentifier] = useState("");
   const [pin, setPin] = useState("");
@@ -69,24 +70,24 @@ export default function LoginPage() {
   const [otpSent, setOtpSent] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const demoParentPhone = useMemo(
+  const parentShortcutPhone = useMemo(
     () => students[0]?.parent_whatsapp || "",
     [students],
   );
 
-  function fillDemo(nextRole: AppRole) {
+  function fillRoleShortcut(nextRole: AppRole) {
     tapHaptic();
     setRole(nextRole);
     setOtp("");
     setOtpSent(false);
     if (nextRole === "parent") {
-      setIdentifier(demoParentPhone);
+      setIdentifier(parentShortcutPhone);
       setPin("");
       return;
     }
-    const demo = DEMO_STAFF.find((item) => item.role === nextRole);
-    setIdentifier(demo?.email || "");
-    setPin(demo?.pin || "");
+    const staff = DEMO_STAFF.find((item) => item.role === nextRole);
+    setIdentifier(staff?.email || "");
+    setPin(staff?.pin || "");
   }
 
   async function onSubmit(event: FormEvent) {
@@ -152,20 +153,20 @@ export default function LoginPage() {
         </p>
         <h1 className="mt-2 text-2xl font-extrabold text-white">ParentEase</h1>
         <p className="mt-2 text-sm leading-6 text-white/80">
-          Sign in to the live custody, care, and pickup desk for {SCHOOL_NAME}.
+          Sign in to the live custody, care, and pickup desk for {schoolDisplayLine(schoolProfile)}.
         </p>
       </section>
 
       <section className="space-y-2">
         <p className="px-1 text-xs font-semibold uppercase tracking-[0.16em] text-[#3B0764]">
-          Demo Role Fill
+          1-Tap Login
         </p>
         <div className="flex flex-wrap gap-2">
           {DEMO_STAFF.map((item) => (
             <button
               key={item.role}
               type="button"
-              onClick={() => fillDemo(item.role)}
+              onClick={() => fillRoleShortcut(item.role)}
               className="tap rounded-full bg-white px-3 text-xs font-semibold text-[#3B0764] shadow-sm ring-1 ring-[#3B0764]/10"
             >
               {item.label}
@@ -173,7 +174,7 @@ export default function LoginPage() {
           ))}
           <button
             type="button"
-            onClick={() => fillDemo("parent")}
+            onClick={() => fillRoleShortcut("parent")}
             className="tap rounded-full bg-[#F97316] px-3 text-xs font-semibold text-white shadow-sm"
           >
             Parent

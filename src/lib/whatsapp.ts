@@ -1,7 +1,12 @@
 import { classBand } from "./class-level";
-import { SCHOOL_NAME, SCAN_ACTION_LABELS } from "./constants";
+import { SCAN_ACTION_LABELS } from "./constants";
 import { formatDateTime, formatNaira, formatTime } from "./format";
+import { getSchoolName } from "./school-profile";
 import type { CareLog, PickupPass, ScanLog, Student } from "./types";
+
+function schoolName(): string {
+  return getSchoolName();
+}
 
 export function morningCheckInMessage(student: Student, at: string): string {
   return [
@@ -14,7 +19,7 @@ export function morningCheckInMessage(student: Student, at: string): string {
     `🏫 ${SCAN_ACTION_LABELS.walkin_checkin}`,
     `📚 ${student.section}`,
     ``,
-    `— ${SCHOOL_NAME}`,
+    `— ${schoolName()}`,
   ].join("\n");
 }
 
@@ -35,7 +40,7 @@ export function busBoardingMessage(
     `🚌 Morning pickup · In Transit`,
     `📚 ${student.section}`,
     ``,
-    `— ${SCHOOL_NAME}`,
+    `— ${schoolName()}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -57,7 +62,7 @@ export function gateHandoverMessage(
     `🏫 At School (Gate Handover)`,
     `📚 ${student.section}`,
     ``,
-    `— ${SCHOOL_NAME}`,
+    `— ${schoolName()}`,
   ].join("\n");
 }
 
@@ -75,7 +80,7 @@ export function afternoonBusMessage(
     `📍 ${student.bus_route || "School Bus"}`,
     `🕒 ${formatDateTime(at)}`,
     ``,
-    `— ${SCHOOL_NAME}`,
+    `— ${schoolName()}`,
   ].join("\n");
 }
 
@@ -92,7 +97,7 @@ export function homeDropOffMessage(
     `👤 Driver: ${driverName}`,
     `🕒 ${formatDateTime(at)}`,
     ``,
-    `— ${SCHOOL_NAME}`,
+    `— ${schoolName()}`,
   ].join("\n");
 }
 
@@ -113,7 +118,7 @@ export function pickupReleaseMessage(
     ``,
     `Please keep this message for your records.`,
     ``,
-    `— ${SCHOOL_NAME}`,
+    `— ${schoolName()}`,
   ].join("\n");
 }
 
@@ -130,7 +135,7 @@ export function selfDismissalMessage(student: Student, at: string): string {
     ``,
     `Please keep this message for your records.`,
     ``,
-    `— ${SCHOOL_NAME}`,
+    `— ${schoolName()}`,
   ].join("\n");
 }
 
@@ -152,7 +157,7 @@ export function exeatAlertMessage(
     ``,
     `Please acknowledge this early departure.`,
     ``,
-    `— ${SCHOOL_NAME}`,
+    `— ${schoolName()}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -170,7 +175,7 @@ export function pickupPassMessage(student: Student, pass: PickupPass): string {
     ``,
     `Show the QR pass at the school gate.`,
     ``,
-    `— ${SCHOOL_NAME}`,
+    `— ${schoolName()}`,
   ].join("\n");
 }
 
@@ -180,7 +185,7 @@ export function feeReminderMessage(student: Student): string {
     ``,
     `Dear ${student.parent_name},`,
     ``,
-    `This is a friendly reminder from ${SCHOOL_NAME}.`,
+    `This is a friendly reminder from ${schoolName()}.`,
     ``,
     `${student.full_name} (${student.section}) has an outstanding school fee balance of ${formatNaira(student.fee_balance)} for this term.`,
     `Term fee: ${formatNaira(student.term_fee)}`,
@@ -210,7 +215,7 @@ export function sickBayAlertMessage(
     ``,
     `Please call the school office immediately.`,
     ``,
-    `— ${SCHOOL_NAME}`,
+    `— ${schoolName()}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -228,7 +233,7 @@ export function careUpdateMessage(
     `${action}`,
     `🕒 ${formatTime(at)}`,
     ``,
-    `— ${SCHOOL_NAME}`,
+    `— ${schoolName()}`,
   ].join("\n");
 }
 
@@ -357,7 +362,7 @@ function crecheDigestMessage(
     `🔗 View live timeline & generate Pickup QR`,
     parentPortalUrl(),
     ``,
-    `Thank you for trusting ${SCHOOL_NAME}.`,
+    `Thank you for trusting ${schoolName()}.`,
     `ParentEase`,
   ].join("\n");
 }
@@ -432,7 +437,7 @@ function schoolDayDigestMessage(
     `🔗 View live timeline & generate Pickup QR`,
     parentPortalUrl(),
     ``,
-    `Thank you for trusting ${SCHOOL_NAME}.`,
+    `Thank you for trusting ${schoolName()}.`,
     `ParentEase`,
   ]
     .filter((line) => line != null)
@@ -462,7 +467,7 @@ export function parentLoginOtpMessage(otp: string): string {
     `Your one-time login code is ${otp}.`,
     `This code expires after you sign in.`,
     ``,
-    `— ${SCHOOL_NAME}`,
+    `— ${schoolName()}`,
   ].join("\n");
 }
 

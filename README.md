@@ -21,7 +21,7 @@ ParentEase is a role-based PWA-style desk for:
 | `/teacher` | Crèche and class teacher |
 | `/parent` | Parent portal |
 
-## Demo logins
+## Staff logins
 
 | Role | Email | PIN |
 | --- | --- | --- |
@@ -48,7 +48,7 @@ Open [http://localhost:3000](http://localhost:3000).
 3. Run `schema.sql` in the Supabase SQL editor so `staff_accounts` and the custody columns exist.
 4. Restart `npm run dev`.
 
-The app reads and writes `students`, `scan_logs`, `care_logs`, and `staff_accounts` through `@supabase/supabase-js`.
+The app reads and writes `students`, `scan_logs`, `care_logs`, `staff_accounts`, and `school_profile` through `@supabase/supabase-js`. School name and neighborhood can also be saved in the browser if the profile table is not yet available.
 
 ## Stack
 

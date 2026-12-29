@@ -1,6 +1,13 @@
 import { CUSTODY, DEMO_STAFF } from "./constants";
 import { deriveCustodyFromScans } from "./custody";
 import {
+  DEFAULT_SCHOOL_PROFILE,
+  normalizeSchoolProfile,
+  readSchoolProfile,
+  writeSchoolProfile,
+  type SchoolProfile,
+} from "./school-profile";
+import {
   generateOtp,
   normalizePhone,
   phonesMatch,
@@ -273,7 +280,7 @@ function raise(error: { message: string } | null): never {
 }
 
 function missingRelation(message: string): boolean {
-  return /could not find the table|schema cache|does not exist|staff_accounts/i.test(
+  return /could not find the table|schema cache|does not exist|staff_accounts|school_profile/i.test(
     message,
   );
 }
@@ -785,6 +792,54 @@ export async function loginParent(phone: string): Promise<SessionUser> {
     phone: normalizePhone(phone),
     studentIds: children.map((child) => child.id),
   };
+}
+
+export async function loadSchoolProfile(): Promise<SchoolProfile> {
+  const local = readSchoolProfile();
+  try {
+    const supabase = getSupabase();
+    const { data, error } = await supabase
+      .from("school_profile")
+      .select("school_name, neighborhood")
+      .eq("id", "default")
+      .maybeSingle();
+    if (error) {
+      if (missingRelation(error.message)) return local;
+      throw new Error(friendlyError(error));
+    }
+    if (!data) return local;
+    return writeSchoolProfile(
+      normalizeSchoolProfile({
+        school_name: String(data.school_name ?? local.school_name),
+        neighborhood: String(data.neighborhood ?? local.neighborhood),
+      }),
+    );
+  } catch {
+    return local.school_name ? local : { ...DEFAULT_SCHOOL_PROFILE };
+  }
+}
+
+export async function saveSchoolProfile(
+  input: Partial<SchoolProfile>,
+): Promise<SchoolProfile> {
+  const next = writeSchoolProfile(input);
+  try {
+    const supabase = getSupabase();
+    const { error } = await supabase.from("school_profile").upsert({
+      id: "default",
+      school_name: next.school_name,
+      neighborhood: next.neighborhood,
+      updated_at: new Date().toISOString(),
+    });
+    if (error && !missingRelation(error.message)) {
+      throw new Error(friendlyError(error));
+    }
+  } catch (err) {
+    if (err instanceof Error && !missingRelation(err.message)) {
+      throw err;
+    }
+  }
+  return next;
 }
 
 function demoStaffAccounts(): StaffAccount[] {

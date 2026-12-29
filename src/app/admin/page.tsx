@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
-import { Plus, QrCode, Send, Trash2, Users } from "lucide-react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { Building2, Plus, QrCode, Send, Trash2, Users } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
 import { RequireRole } from "@/components/RequireRole";
@@ -43,11 +43,14 @@ function AdminModule() {
     scanLogs,
     careLogs,
     staff,
+    schoolProfile,
     createStudent,
     createStaff,
     removeStaff,
     updateSelfDismiss,
+    updateSchoolProfile,
     showWhatsApp,
+    refresh,
   } = useData();
   const [badgeStudent, setBadgeStudent] = useState<Student | null>(null);
   const [saving, setSaving] = useState(false);
@@ -67,6 +70,10 @@ function AdminModule() {
   const [staffRole, setStaffRole] = useState<StaffRole>("driver");
   const [staffRoute, setStaffRoute] = useState("Bus A");
   const [dismissId, setDismissId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    void refresh({ silent: true });
+  }, [ready, refresh]);
 
   const outstanding = students.filter((student) => student.fee_balance > 0);
   const stats = useMemo(
@@ -142,7 +149,10 @@ function AdminModule() {
         <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">
           Admin Control Center
         </p>
-        <h1 className="mt-1 text-2xl font-extrabold">Whole-school live desk</h1>
+        <h1 className="mt-1 text-2xl font-extrabold">{schoolProfile.school_name}</h1>
+        <p className="mt-1 text-sm text-white/80">
+          {schoolProfile.neighborhood || "Whole-school live desk"}
+        </p>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <Stat label="In transit" value={String(stats.inTransit)} />
           <Stat label="At school" value={String(stats.checkedIn)} />
@@ -150,6 +160,13 @@ function AdminModule() {
           <Stat label="Fee recovery" value={`${stats.feeRecovery}%`} />
         </div>
       </section>
+
+      <SchoolProfileForm
+        key={`${schoolProfile.school_name}|${schoolProfile.neighborhood}`}
+        schoolName={schoolProfile.school_name}
+        neighborhood={schoolProfile.neighborhood}
+        onSave={updateSchoolProfile}
+      />
 
       <section className="space-y-3">
         <h2 className="text-lg font-bold">Live Custody Overview</h2>
@@ -360,6 +377,74 @@ function AdminModule() {
         <StudentBadgeModal student={badgeStudent} onClose={() => setBadgeStudent(null)} />
       ) : null}
     </div>
+  );
+}
+
+function SchoolProfileForm({
+  schoolName,
+  neighborhood,
+  onSave,
+}: {
+  schoolName: string;
+  neighborhood: string;
+  onSave: (input: { school_name: string; neighborhood: string }) => Promise<unknown>;
+}) {
+  const [name, setName] = useState(schoolName);
+  const [address, setAddress] = useState(neighborhood);
+  const [saving, setSaving] = useState(false);
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    tapHaptic();
+    setSaving(true);
+    try {
+      await onSave({ school_name: name, neighborhood: address });
+    } catch {
+      // Toast is shown by the data layer.
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form
+      id="school-profile"
+      onSubmit={onSubmit}
+      className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm"
+    >
+      <div className="flex items-center gap-2">
+        <Building2 className="h-5 w-5 text-[#3B0764]" />
+        <h2 className="text-lg font-bold">School Profile</h2>
+      </div>
+      <p className="text-sm text-muted">
+        This name appears on student QR badges, WhatsApp alerts, and the parent portal.
+      </p>
+      <label className="block space-y-1">
+        <span className="text-sm font-semibold">School Name</span>
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className="field"
+          placeholder="ParentEase Partner School"
+        />
+      </label>
+      <label className="block space-y-1">
+        <span className="text-sm font-semibold">Neighborhood / Address</span>
+        <input
+          value={address}
+          onChange={(e) => setAddress(e.target.value)}
+          className="field"
+          placeholder="Durumi, Abuja"
+        />
+      </label>
+      <button
+        type="submit"
+        disabled={saving}
+        className="tap w-full rounded-2xl bg-[#3B0764] font-semibold text-white disabled:opacity-60"
+      >
+        {saving ? "Saving…" : "Save School Profile"}
+      </button>
+    </form>
   );
 }
 

@@ -18,6 +18,7 @@ import { WhatsAppPreview } from "./WhatsAppPreview";
 import { ROLE_HOME, ROLE_LABELS } from "@/lib/constants";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/data-context";
+import { schoolDisplayLine } from "@/lib/school-profile";
 import type { AppRole } from "@/lib/types";
 
 const NAV: Record<AppRole, { href: string; label: string; icon: typeof Bus }[]> = {
@@ -36,7 +37,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { session, ready: authReady, logout } = useAuth();
-  const { error, ready, loading } = useData();
+  const { error, ready, loading, refresh, schoolProfile } = useData();
   const isLogin = pathname === "/";
 
   useEffect(() => {
@@ -49,6 +50,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       router.replace(ROLE_HOME[session.role]);
     }
   }, [authReady, session, isLogin, router]);
+
+  useEffect(() => {
+    if (!ready) return;
+    void refresh({ silent: true });
+  }, [pathname, ready, refresh, session?.role]);
 
   const nav = session ? NAV[session.role] : [];
 
@@ -79,10 +85,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
           {session ? (
-            <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#3B0764]">
-              {ROLE_LABELS[session.role]} · {session.name}
+            <div className="mt-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[#3B0764]">
+                {ROLE_LABELS[session.role]} · {session.name}
+              </p>
+              <p className="truncate text-xs font-semibold text-[#0F766E]">
+                {schoolDisplayLine(schoolProfile)}
+              </p>
+            </div>
+          ) : (
+            <p className="mt-2 truncate text-xs font-semibold text-[#0F766E]">
+              {schoolDisplayLine(schoolProfile)}
             </p>
-          ) : null}
+          )}
         </header>
 
         {error ? (

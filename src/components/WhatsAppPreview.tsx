@@ -6,7 +6,7 @@ import { formatTime } from "@/lib/format";
 import { whatsappLaunchUrl } from "@/lib/whatsapp";
 
 export function WhatsAppPreview() {
-  const { whatsapp, hideWhatsApp, showWhatsApp } = useData();
+  const { whatsapp, hideWhatsApp, showWhatsApp, schoolProfile } = useData();
   if (!whatsapp) return null;
 
   const stamp = formatTime(new Date().toISOString());
@@ -22,10 +22,10 @@ export function WhatsAppPreview() {
           </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold">
-              {whatsapp.title || "ParentEase School Alerts"}
+              {schoolProfile.school_name}
             </p>
             <p className="truncate text-xs text-white/80">
-              To {whatsapp.toName} · {whatsapp.toPhone}
+              {whatsapp.title || "ParentEase School Alerts"} · To {whatsapp.toName}
             </p>
           </div>
           <button
@@ -40,7 +40,7 @@ export function WhatsAppPreview() {
 
         <div className="max-h-[58vh] space-y-3 overflow-y-auto px-4 py-5">
           <p className="text-center text-[11px] font-medium uppercase tracking-wide text-[#5c6b66]">
-            Instant WhatsApp preview
+            WhatsApp alert
             {remaining.length > 0 ? ` · ${remaining.length} more in class` : ""}
           </p>
           <div className="ml-auto max-w-[92%] rounded-2xl rounded-tr-sm bg-[#dcf8c6] px-3 py-2 shadow">

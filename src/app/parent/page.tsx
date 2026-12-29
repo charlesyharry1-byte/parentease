@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { QrCode, Share2, Wallet } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
+import { Logo } from "@/components/Logo";
 import { RequireRole } from "@/components/RequireRole";
 import { classBand, isSelfDismissEligible } from "@/lib/class-level";
 import { SCAN_ACTION_LABELS } from "@/lib/constants";
@@ -115,6 +116,8 @@ function ParentModule() {
     updateSelfDismiss,
     notify,
     showWhatsApp,
+    schoolProfile,
+    refresh,
   } = useData();
   const [children, setChildren] = useState<Student[]>([]);
   const [timelines, setTimelines] = useState<Record<string, TimelineItem[]>>({});
@@ -127,6 +130,11 @@ function ParentModule() {
   const [dismissId, setDismissId] = useState<string | null>(null);
 
   const phone = session?.phone || session?.id || "";
+
+  useEffect(() => {
+    if (!ready) return;
+    void refresh({ silent: true });
+  }, [ready, refresh]);
 
   useEffect(() => {
     if (!phone) return;
@@ -214,10 +222,21 @@ function ParentModule() {
   return (
     <div className="space-y-4">
       <section className="rounded-[1.5rem] bg-gradient-to-br from-[#3B0764] to-[#0D9488] p-4 text-white shadow-md">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">
-          Parent Assurance
-        </p>
-        <h1 className="mt-1 text-2xl font-extrabold">Where is my child?</h1>
+        <div className="flex items-center gap-3">
+          <Logo framed="nav" className="h-10 w-auto" />
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">
+              Parent Assurance
+            </p>
+            <p className="truncate text-sm font-semibold text-white">
+              {schoolProfile.school_name}
+            </p>
+            {schoolProfile.neighborhood ? (
+              <p className="truncate text-xs text-white/75">{schoolProfile.neighborhood}</p>
+            ) : null}
+          </div>
+        </div>
+        <h1 className="mt-3 text-2xl font-extrabold">Where is my child?</h1>
         <p className="mt-1 text-sm text-white/80">
           Live custody, care digest, pickup pass, and school fees.
         </p>
@@ -403,10 +422,10 @@ function ParentModule() {
                 className="tap mt-3 w-full rounded-2xl bg-[#0D9488] font-semibold text-white disabled:opacity-50"
               >
                 {payingId === student.id
-                  ? "Recording Paystack payment…"
+                  ? "Recording payment…"
                   : student.fee_balance <= 0
                     ? "Fees Cleared"
-                    : "Pay with Paystack"}
+                    : "Pay School Fees Online"}
               </button>
             </section>
           </article>

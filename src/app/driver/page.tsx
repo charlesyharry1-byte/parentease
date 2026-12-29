@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Bus, School, Home } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
@@ -35,9 +35,14 @@ export default function DriverPage() {
 
 function DriverModule() {
   const { session } = useAuth();
-  const { ready, students, recordCustody, showWhatsApp, notify } = useData();
+  const { ready, students, recordCustody, showWhatsApp, notify, refresh } = useData();
   const [selectedId, setSelectedId] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!ready) return;
+    void refresh({ silent: true });
+  }, [ready, refresh]);
 
   const routeStudents = useMemo(() => {
     const withBus = students.filter((student) => student.bus_route);

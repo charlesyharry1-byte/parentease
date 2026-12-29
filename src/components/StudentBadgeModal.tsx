@@ -3,7 +3,7 @@
 import { QRCodeSVG } from "qrcode.react";
 import { Printer, X } from "lucide-react";
 import { Logo } from "./Logo";
-import { SCHOOL_NAME } from "@/lib/constants";
+import { useData } from "@/lib/data-context";
 import type { Student } from "@/lib/types";
 
 type Props = {
@@ -54,6 +54,7 @@ export function StudentBadgeModal({ student, onClose }: Props) {
 }
 
 function BadgeCard({ student }: { student: Student }) {
+  const { schoolProfile } = useData();
   return (
     <div className="mx-auto w-full max-w-sm rounded-2xl border border-slate-200/70 bg-white p-5 text-center shadow-md">
       <div className="flex flex-col items-center justify-center">
@@ -62,7 +63,10 @@ function BadgeCard({ student }: { student: Student }) {
       <p className="mt-3 text-xs font-semibold uppercase tracking-[0.18em] text-coral">
         School Safety & Care
       </p>
-      <p className="mt-1 text-sm font-semibold text-navy">{SCHOOL_NAME}</p>
+      <p className="mt-1 text-sm font-semibold text-navy">{schoolProfile.school_name}</p>
+      {schoolProfile.neighborhood ? (
+        <p className="mt-0.5 text-xs text-muted">{schoolProfile.neighborhood}</p>
+      ) : null}
       <div className="my-4 flex justify-center">
         <QRCodeSVG value={student.qr_code} size={168} level="M" includeMargin />
       </div>

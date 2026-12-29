@@ -23,10 +23,18 @@ import {
   listStudents,
   listTodayCareLogs,
   listTodayScanLogs,
+  loadSchoolProfile,
   payFeeBalance,
+  saveSchoolProfile,
   setSelfDismiss,
   transferCustody,
 } from "./store";
+import {
+  DEFAULT_SCHOOL_PROFILE,
+  readSchoolProfile,
+  SCHOOL_PROFILE_KEY,
+  type SchoolProfile,
+} from "./school-profile";
 import { friendlyError, getSupabase } from "./supabase";
 import type {
   CareLog,
@@ -50,8 +58,10 @@ type DataContextValue = {
   scanLogs: ScanLog[];
   careLogs: CareLog[];
   staff: StaffAccount[];
+  schoolProfile: SchoolProfile;
   toasts: ToastMessage[];
-  refresh: () => Promise<void>;
+  refresh: (options?: { silent?: boolean }) => Promise<void>;
+  updateSchoolProfile: (input: Partial<SchoolProfile>) => Promise<SchoolProfile>;
   notify: (message: string, tone?: ToastTone) => void;
   dismissToast: (id: string) => void;
   createStudent: (input: NewStudentInput) => Promise<Student>;
@@ -105,6 +115,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [scanLogs, setScanLogs] = useState<ScanLog[]>([]);
   const [careLogs, setCareLogs] = useState<CareLog[]>([]);
   const [staff, setStaff] = useState<StaffAccount[]>([]);
+  const [schoolProfile, setSchoolProfile] = useState<SchoolProfile>(DEFAULT_SCHOOL_PROFILE);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [whatsapp, setWhatsapp] = useState<WhatsAppPreviewPayload | null>(null);
 
@@ -120,20 +131,22 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
   }, []);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
+  const refresh = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) setLoading(true);
     try {
       setError(null);
-      const [nextStudents, nextScans, nextCare, nextStaff] = await Promise.all([
+      const [nextStudents, nextScans, nextCare, nextStaff, nextProfile] = await Promise.all([
         listStudents(),
         listTodayScanLogs(),
         listTodayCareLogs(),
         listStaff().catch(() => [] as StaffAccount[]),
+        loadSchoolProfile(),
       ]);
       setStudents(applyDerivedCustody(nextStudents, nextScans));
       setScanLogs(nextScans);
       setCareLogs(nextCare);
       setStaff(nextStaff);
+      setSchoolProfile(nextProfile);
     } catch (err) {
       const message = friendlyError(err);
       setError(message);
@@ -146,11 +159,32 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
+      setSchoolProfile(readSchoolProfile());
       void ensureDemoStaff().finally(() => {
         void refresh();
       });
     }, 0);
     return () => window.clearTimeout(timer);
+  }, [refresh]);
+
+  useEffect(() => {
+    const syncLive = () => {
+      if (document.visibilityState === "hidden") return;
+      void refresh({ silent: true });
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === SCHOOL_PROFILE_KEY) {
+        setSchoolProfile(readSchoolProfile());
+      }
+    };
+    window.addEventListener("focus", syncLive);
+    document.addEventListener("visibilitychange", syncLive);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("focus", syncLive);
+      document.removeEventListener("visibilitychange", syncLive);
+      window.removeEventListener("storage", onStorage);
+    };
   }, [refresh]);
 
   useEffect(() => {
@@ -164,28 +198,35 @@ export function DataProvider({ children }: { children: ReactNode }) {
           "postgres_changes",
           { event: "*", schema: "public", table: "students" },
           () => {
-            void refresh();
+            void refresh({ silent: true });
           },
         )
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "scan_logs" },
           () => {
-            void refresh();
+            void refresh({ silent: true });
           },
         )
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "care_logs" },
           () => {
-            void refresh();
+            void refresh({ silent: true });
           },
         )
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "staff_accounts" },
           () => {
-            void refresh();
+            void refresh({ silent: true });
+          },
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "school_profile" },
+          () => {
+            void refresh({ silent: true });
           },
         )
         .subscribe();
@@ -208,8 +249,21 @@ export function DataProvider({ children }: { children: ReactNode }) {
       scanLogs,
       careLogs,
       staff,
+      schoolProfile,
       toasts,
       refresh,
+      updateSchoolProfile: async (input) => {
+        try {
+          const profile = await saveSchoolProfile(input);
+          setSchoolProfile(profile);
+          notify("School profile saved for badges, alerts, and the parent portal.", "success");
+          return profile;
+        } catch (err) {
+          const message = friendlyError(err);
+          notify(message, "error");
+          throw new Error(message);
+        }
+      },
       notify,
       dismissToast,
       createStudent: async (input) => {
@@ -353,6 +407,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       scanLogs,
       careLogs,
       staff,
+      schoolProfile,
       toasts,
       refresh,
       notify,

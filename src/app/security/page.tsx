@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DoorOpen, ShieldCheck } from "lucide-react";
 import { LoadingState } from "@/components/LoadingState";
 import { RequireRole } from "@/components/RequireRole";
@@ -39,7 +39,7 @@ export default function SecurityPage() {
 
 function SecurityModule() {
   const { session } = useAuth();
-  const { ready, students, recordCustody, showWhatsApp, notify } = useData();
+  const { ready, students, recordCustody, showWhatsApp, notify, refresh } = useData();
   const [selectedId, setSelectedId] = useState("");
   const [pickupOpen, setPickupOpen] = useState(false);
   const [otp, setOtp] = useState("");
@@ -55,6 +55,11 @@ function SecurityModule() {
     () => students.find((item) => item.id === selectedId) || null,
     [students, selectedId],
   );
+
+  useEffect(() => {
+    if (!ready) return;
+    void refresh({ silent: true });
+  }, [ready, refresh]);
 
   const onScan = useCallback(
     (code: string) => {

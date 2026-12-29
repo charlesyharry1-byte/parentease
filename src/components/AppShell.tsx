@@ -79,7 +79,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {signedIn && session ? (
         <aside className="no-print fixed inset-y-0 left-0 z-40 hidden w-64 flex-col bg-gradient-to-b from-[#2E1065] to-[#4C1D95] px-5 py-6 text-white lg:flex">
           <Link href={ROLE_HOME[session.role]} className="inline-flex items-center">
-            <ParentEaseLogo variant="light" className="h-11 max-w-[13.5rem] md:h-13" />
+            <ParentEaseLogo compact variant="light" className="h-7 md:h-8" />
           </Link>
           <p className="mt-6 text-[11px] font-semibold uppercase tracking-[0.16em] text-white/70">
             {ROLE_LABELS[session.role]}
@@ -121,7 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <header className="no-print sticky top-0 z-30 bg-gradient-to-r from-[#2E1065] to-[#4C1D95] px-4 py-3 text-white lg:hidden">
           <div className="flex items-center justify-between gap-3">
             <Link href={signedIn && session ? ROLE_HOME[session.role] : "/"} className="flex items-center">
-              <ParentEaseLogo variant="light" className="h-11 max-w-[58vw]" />
+              <ParentEaseLogo compact variant="light" className="h-7 md:h-8" />
             </Link>
             {signedIn ? (
               <button
@@ -167,7 +167,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             ) : (
               <Link href="/" className="inline-flex items-center">
-                <ParentEaseLogo variant="dark" />
+                <ParentEaseLogo compact variant="dark" className="h-7 md:h-8" />
               </Link>
             )}
             <span className="rounded-full bg-[#0D9488] px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-white">

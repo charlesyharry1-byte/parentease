@@ -9,7 +9,7 @@ export function SplashScreen() {
       aria-label="Loading ParentEase"
     >
       <div className="splash-logo">
-        <ParentEaseLogo variant="light" className="h-14 sm:h-16" />
+        <ParentEaseLogo variant="light" className="h-14 md:h-16" />
       </div>
       <p className="mt-5 text-sm font-semibold tracking-[0.18em] text-white/85 uppercase">
         Safe Custody. Peace of Mind.

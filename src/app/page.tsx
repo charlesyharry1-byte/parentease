@@ -14,7 +14,6 @@ import { ParentEaseLogo } from "@/components/ParentEaseLogo";
 import { DEMO_STAFF, PARENT_OTP_KEY, ROLE_HOME } from "@/lib/constants";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/data-context";
-import { schoolDisplayLine } from "@/lib/school-profile";
 import { generateOtp } from "@/lib/format";
 import { tapHaptic } from "@/lib/session";
 import { findStudentsByWhatsApp, loginParent, loginStaff } from "@/lib/store";
@@ -62,7 +61,7 @@ const ROLES: {
 export default function LoginPage() {
   const router = useRouter();
   const { login } = useAuth();
-  const { notify, showWhatsApp, students, schoolProfile } = useData();
+  const { notify, showWhatsApp, students } = useData();
   const [role, setRole] = useState<AppRole>("admin");
   const [identifier, setIdentifier] = useState("");
   const [pin, setPin] = useState("");
@@ -143,50 +142,18 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
-      <section className="overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-[#2E1065] via-[#4C1D95] to-[#0F766E] px-5 py-7 text-center shadow-md lg:sticky lg:top-28 lg:px-8 lg:py-12 lg:text-left">
-        <div className="flex justify-center lg:justify-start">
-          <ParentEaseLogo variant="light" className="h-12 md:h-14" />
+    <div className="mx-auto w-full max-w-xl space-y-5">
+      <section className="text-center">
+        <div className="flex justify-center">
+          <ParentEaseLogo compact variant="dark" className="h-7 md:h-8" />
         </div>
-        <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#FDBA74]">
-          Secure school login
-        </p>
-        <h1 className="mt-2 text-2xl font-extrabold text-white lg:text-4xl">ParentEase</h1>
-        <p className="mt-2 text-sm leading-6 text-white/80 lg:max-w-md lg:text-base">
-          Sign in to the live custody, care, and pickup desk for {schoolDisplayLine(schoolProfile)}.
-        </p>
-        <p className="mt-6 hidden text-sm font-semibold tracking-[0.16em] text-white/70 uppercase lg:block">
-          Safe Custody. Peace of Mind.
-        </p>
+        <h1 className="mt-4 text-2xl font-extrabold text-[#3B0764]">
+          Sign in to your school portal
+        </h1>
+        <p className="mt-1 text-sm text-muted">Select your role below to continue</p>
       </section>
 
-      <div className="space-y-4">
-      <section className="space-y-2">
-        <p className="px-1 text-xs font-semibold uppercase tracking-[0.16em] text-[#3B0764]">
-          1-Tap Login
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {DEMO_STAFF.map((item) => (
-            <button
-              key={item.role}
-              type="button"
-              onClick={() => fillRoleShortcut(item.role)}
-              className="tap rounded-full bg-white px-3 text-xs font-semibold text-[#3B0764] shadow-sm ring-1 ring-[#3B0764]/10"
-            >
-              {item.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => fillRoleShortcut("parent")}
-            className="tap rounded-full bg-[#F97316] px-3 text-xs font-semibold text-white shadow-sm"
-          >
-            Parent
-          </button>
-        </div>
-      </section>
-
-      <section className="grid gap-2 lg:grid-cols-2">
+      <section className="grid gap-2 sm:grid-cols-2">
         {ROLES.map((item) => {
           const Icon = item.icon;
           const active = role === item.id;
@@ -288,7 +255,31 @@ export default function LoginPage() {
               : "Sign In"}
         </button>
       </form>
-      </div>
+
+      <section className="space-y-2">
+        <p className="px-1 text-center text-xs font-semibold uppercase tracking-[0.16em] text-[#3B0764]">
+          1-Tap Login
+        </p>
+        <div className="flex flex-wrap justify-center gap-2">
+          {DEMO_STAFF.map((item) => (
+            <button
+              key={item.role}
+              type="button"
+              onClick={() => fillRoleShortcut(item.role)}
+              className="tap rounded-full bg-white px-3 text-xs font-semibold text-[#3B0764] shadow-sm ring-1 ring-[#3B0764]/10"
+            >
+              {item.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => fillRoleShortcut("parent")}
+            className="tap rounded-full bg-[#F97316] px-3 text-xs font-semibold text-white shadow-sm"
+          >
+            Parent
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

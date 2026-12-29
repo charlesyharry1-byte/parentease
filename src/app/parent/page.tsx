@@ -223,7 +223,7 @@ function ParentModule() {
     <div className="space-y-4">
       <section className="rounded-[1.5rem] bg-gradient-to-br from-[#3B0764] to-[#0D9488] p-4 text-white shadow-md">
         <div className="flex items-center gap-3">
-          <ParentEaseLogo variant="light" />
+          <ParentEaseLogo compact variant="light" className="h-7 md:h-8" />
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">
               Parent Assurance

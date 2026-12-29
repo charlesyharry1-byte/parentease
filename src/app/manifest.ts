@@ -8,9 +8,9 @@ export default function manifest(): MetadataRoute.Manifest {
       "Mobile school safety, custody tracking, crèche care, and parent pickup passes.",
     start_url: "/",
     display: "standalone",
-    background_color: "#F8F5FF",
-    theme_color: "#3B0764",
-    orientation: "portrait",
+    background_color: "#2E1065",
+    theme_color: "#2E1065",
+    orientation: "any",
     icons: [
       {
         src: "/logo.png",

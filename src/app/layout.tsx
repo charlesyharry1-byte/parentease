@@ -1,7 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { Poppins } from "next/font/google";
+import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
 import { PwaRegister } from "@/components/PwaRegister";
+import { SplashGate } from "@/components/SplashGate";
+import { SplashScreen } from "@/components/SplashScreen";
 import { AuthProvider } from "@/lib/auth-context";
 import { DataProvider } from "@/lib/data-context";
 import "./globals.css";
@@ -39,7 +42,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <DataProvider>
           <AuthProvider>
             <PwaRegister />
-            <AppShell>{children}</AppShell>
+            <Suspense fallback={<SplashScreen />}>
+              <SplashGate>
+                <AppShell>{children}</AppShell>
+              </SplashGate>
+            </Suspense>
           </AuthProvider>
         </DataProvider>
       </body>

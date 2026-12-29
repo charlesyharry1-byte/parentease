@@ -21,7 +21,7 @@
 html,
 body {
   min-height: 100%;
-  background: #1a0b2e;
+  background: #f8f5ff;
   color: var(--color-ink);
 }
 
@@ -73,12 +73,54 @@ textarea {
   -webkit-backdrop-filter: blur(18px);
 }
 
+.splash-screen {
+  background: linear-gradient(160deg, #2e1065 0%, #4c1d95 100%);
+}
+
+.splash-logo {
+  animation: splash-fade 700ms ease both;
+}
+
+.splash-bar {
+  animation: splash-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes splash-fade {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes splash-pulse {
+  0%,
+  100% {
+    transform: scaleX(0.28);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@media (min-width: 1024px) {
+  .safe-bottom {
+    padding-bottom: 2rem;
+  }
+}
+
 @media print {
   body {
     background: white !important;
   }
 
-  .no-print {
+  .no-print,
+  .splash-screen {
     display: none !important;
   }
 

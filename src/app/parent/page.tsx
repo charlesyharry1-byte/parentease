@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { QrCode, Share2, Wallet } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
-import { Logo } from "@/components/Logo";
+import { ParentEaseLogo } from "@/components/ParentEaseLogo";
 import { RequireRole } from "@/components/RequireRole";
 import { classBand, isSelfDismissEligible } from "@/lib/class-level";
 import { SCAN_ACTION_LABELS } from "@/lib/constants";
@@ -223,7 +223,7 @@ function ParentModule() {
     <div className="space-y-4">
       <section className="rounded-[1.5rem] bg-gradient-to-br from-[#3B0764] to-[#0D9488] p-4 text-white shadow-md">
         <div className="flex items-center gap-3">
-          <Logo framed="nav" className="h-10 w-auto" />
+          <ParentEaseLogo variant="light" className="h-10 text-lg" />
           <div className="min-w-0">
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">
               Parent Assurance
@@ -258,7 +258,8 @@ function ParentModule() {
         const snapshot = careSnapshot(student, studentCare);
         const pass = passByStudent[student.id] || student.active_pickup_pass;
         return (
-          <article key={student.id} className="space-y-4">
+          <article key={student.id} className="grid gap-4 lg:grid-cols-2">
+            <div className="space-y-4">
             <section className="rounded-[1.5rem] bg-[#0D9488] p-4 text-white shadow-md">
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/75">
                 Live custody
@@ -335,7 +336,9 @@ function ParentModule() {
                 </button>
               </section>
             ) : null}
+            </div>
 
+            <div className="space-y-4">
             <section className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm">
               <h3 className="font-bold">Create Pickup Assistant QR Pass</h3>
               <input
@@ -428,6 +431,7 @@ function ParentModule() {
                     : "Pay School Fees Online"}
               </button>
             </section>
+            </div>
           </article>
         );
       })}

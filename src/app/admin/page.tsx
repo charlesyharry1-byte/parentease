@@ -7,7 +7,7 @@ import { LoadingState } from "@/components/LoadingState";
 import { RequireRole } from "@/components/RequireRole";
 import { StudentBadgeModal } from "@/components/StudentBadgeModal";
 import { isSelfDismissEligible } from "@/lib/class-level";
-import { STAFF_ROLES } from "@/lib/constants";
+import { SCAN_ACTION_LABELS, STAFF_ROLES } from "@/lib/constants";
 import { custodyTone } from "@/lib/custody";
 import { useData } from "@/lib/data-context";
 import { formatNaira, formatTime } from "@/lib/format";
@@ -80,6 +80,19 @@ function AdminModule() {
     () => schoolDayStats(students, scanLogs, careLogs),
     [students, scanLogs, careLogs],
   );
+  const custodyTimeline = useMemo(
+    () =>
+      [...scanLogs]
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+        .slice(0, 12)
+        .map((log) => ({
+          ...log,
+          studentName:
+            students.find((student) => student.id === log.student_id)?.full_name ||
+            "Student",
+        })),
+    [scanLogs, students],
+  );
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -144,16 +157,16 @@ function AdminModule() {
   if (!ready) return <LoadingState label="Loading the live admin dashboard…" />;
 
   return (
-    <div className="space-y-4">
-      <section className="rounded-[1.5rem] bg-gradient-to-br from-[#3B0764] to-[#4C1D95] p-4 text-white shadow-md">
+    <div className="space-y-4 lg:space-y-6">
+      <section className="rounded-[1.5rem] bg-gradient-to-br from-[#3B0764] to-[#4C1D95] p-4 text-white shadow-md lg:p-6">
         <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">
           Admin Control Center
         </p>
-        <h1 className="mt-1 text-2xl font-extrabold">{schoolProfile.school_name}</h1>
+        <h1 className="mt-1 text-2xl font-extrabold lg:text-3xl">{schoolProfile.school_name}</h1>
         <p className="mt-1 text-sm text-white/80">
           {schoolProfile.neighborhood || "Whole-school live desk"}
         </p>
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
           <Stat label="In transit" value={String(stats.inTransit)} />
           <Stat label="At school" value={String(stats.checkedIn)} />
           <Stat label="Pending pickup" value={String(stats.pendingPickups)} />
@@ -168,8 +181,9 @@ function AdminModule() {
         onSave={updateSchoolProfile}
       />
 
+      <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
       <section className="space-y-3">
-        <h2 className="text-lg font-bold">Live Custody Overview</h2>
+        <h2 className="text-lg font-bold">Student Roster</h2>
         {students.length === 0 ? (
           <EmptyState
             icon={Users}
@@ -177,7 +191,8 @@ function AdminModule() {
             copy="Add a child below to start the custody chain."
           />
         ) : (
-          students.map((student) => (
+          <div className="grid gap-3">
+          {students.map((student) => (
             <article key={student.id} className="rounded-[1.4rem] bg-white p-4 shadow-sm">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -233,10 +248,37 @@ function AdminModule() {
                 Print QR ID Badge
               </button>
             </article>
-          ))
+          ))}
+          </div>
         )}
       </section>
 
+      <section className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm lg:sticky lg:top-28 lg:self-start">
+        <h2 className="text-lg font-bold">Live Custody Timeline</h2>
+        {custodyTimeline.length === 0 ? (
+          <p className="rounded-2xl bg-[#F8F5FF] px-3 py-3 text-sm text-muted">
+            No bus, gate, or pickup scans yet today.
+          </p>
+        ) : (
+          <ol className="space-y-2">
+            {custodyTimeline.map((log) => (
+              <li key={log.id} className="rounded-2xl bg-[#F8F5FF] px-3 py-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-semibold">{log.studentName}</p>
+                  <span className="text-xs text-muted">{formatTime(log.created_at)}</span>
+                </div>
+                <p className="mt-1 text-sm text-muted">
+                  {SCAN_ACTION_LABELS[log.action]}
+                  {log.picked_up_by ? ` · ${log.picked_up_by}` : ""}
+                </p>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
       <form id="students" onSubmit={onSubmit} className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm">
         <h2 className="text-lg font-bold">Add Student</h2>
         <input value={fullName} onChange={(e) => setFullName(e.target.value)} className="field" placeholder="Student full name" />
@@ -341,6 +383,8 @@ function AdminModule() {
           ))}
         </div>
       </form>
+
+      </div>
 
       <section className="space-y-3 rounded-[1.5rem] bg-rose-50 p-4">
         <h2 className="text-lg font-bold text-rose-950">Outstanding Fees</h2>

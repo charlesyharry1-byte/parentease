@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   Users,
 } from "lucide-react";
-import { Logo } from "@/components/Logo";
+import { ParentEaseLogo } from "@/components/ParentEaseLogo";
 import { DEMO_STAFF, PARENT_OTP_KEY, ROLE_HOME } from "@/lib/constants";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/data-context";
@@ -143,20 +143,24 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <section className="overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-[#3B0764] via-[#4C1D95] to-[#0F766E] px-5 py-7 text-center shadow-md">
-        <div className="flex justify-center">
-          <Logo framed="showcase" className="h-14 w-auto" preload />
+    <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
+      <section className="overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-[#2E1065] via-[#4C1D95] to-[#0F766E] px-5 py-7 text-center shadow-md lg:sticky lg:top-28 lg:px-8 lg:py-12 lg:text-left">
+        <div className="flex justify-center lg:justify-start">
+          <ParentEaseLogo variant="light" className="h-12 text-xl lg:h-14 lg:text-2xl" />
         </div>
         <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#FDBA74]">
           Secure school login
         </p>
-        <h1 className="mt-2 text-2xl font-extrabold text-white">ParentEase</h1>
-        <p className="mt-2 text-sm leading-6 text-white/80">
+        <h1 className="mt-2 text-2xl font-extrabold text-white lg:text-4xl">ParentEase</h1>
+        <p className="mt-2 text-sm leading-6 text-white/80 lg:max-w-md lg:text-base">
           Sign in to the live custody, care, and pickup desk for {schoolDisplayLine(schoolProfile)}.
+        </p>
+        <p className="mt-6 hidden text-sm font-semibold tracking-[0.16em] text-white/70 uppercase lg:block">
+          Safe Custody. Peace of Mind.
         </p>
       </section>
 
+      <div className="space-y-4">
       <section className="space-y-2">
         <p className="px-1 text-xs font-semibold uppercase tracking-[0.16em] text-[#3B0764]">
           1-Tap Login
@@ -182,7 +186,7 @@ export default function LoginPage() {
         </div>
       </section>
 
-      <section className="grid gap-2">
+      <section className="grid gap-2 lg:grid-cols-2">
         {ROLES.map((item) => {
           const Icon = item.icon;
           const active = role === item.id;
@@ -220,7 +224,7 @@ export default function LoginPage() {
         })}
       </section>
 
-      <form onSubmit={onSubmit} className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm">
+      <form onSubmit={onSubmit} className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm lg:p-6">
         {role === "parent" ? (
           <>
             <label className="block space-y-1">
@@ -284,6 +288,7 @@ export default function LoginPage() {
               : "Sign In"}
         </button>
       </form>
+      </div>
     </div>
   );
 }

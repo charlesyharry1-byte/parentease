@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LoadingState } from "./LoadingState";
 import { ROLE_HOME } from "@/lib/constants";
@@ -16,6 +16,12 @@ export function RequireRole({
 }) {
   const { session, ready } = useAuth();
   const router = useRouter();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setMounted(true), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     if (!ready) return;
@@ -28,7 +34,7 @@ export function RequireRole({
     }
   }, [ready, session, roles, router]);
 
-  if (!ready || !session || !roles.includes(session.role)) {
+  if (!mounted || !ready || !session || !roles.includes(session.role)) {
     return <LoadingState label="Checking your ParentEase role…" />;
   }
 

@@ -101,7 +101,7 @@ function DriverModule() {
 
   return (
     <div className="space-y-4">
-      <section className="rounded-[1.5rem] bg-gradient-to-br from-[#3B0764] to-[#0D9488] p-4 text-white shadow-md">
+      <section className="rounded-[1.5rem] bg-gradient-to-br from-[#3B0764] to-[#0D9488] p-4 text-white shadow-md lg:p-6">
         <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">
           Bus Driver Module
         </p>
@@ -111,6 +111,8 @@ function DriverModule() {
         </p>
       </section>
 
+      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="space-y-4">
       <QrScanner onScan={onScan} hint="Scan a student badge onto the bus" />
 
       {routeStudents.length === 0 ? (
@@ -120,7 +122,7 @@ function DriverModule() {
           copy="Ask admin to assign a bus route when enrolling a child."
         />
       ) : (
-        <div className="space-y-3">
+        <div className="grid gap-3">
           {routeStudents.map((student) => {
             const active = student.id === selectedId;
             const tone = custodyTone(student.custody_status);
@@ -158,9 +160,10 @@ function DriverModule() {
           })}
         </div>
       )}
+      </div>
 
       {selected ? (
-        <section className="space-y-2 rounded-[1.5rem] bg-white p-4 shadow-sm">
+        <section className="space-y-2 rounded-[1.5rem] bg-white p-4 shadow-sm lg:sticky lg:top-28">
           <h2 className="text-lg font-extrabold">{selected.full_name}</h2>
           <p className="text-sm text-muted">
             Holder: {selected.last_custody_holder || "Not yet handed over"}
@@ -229,7 +232,12 @@ function DriverModule() {
             }
           />
         </section>
-      ) : null}
+      ) : (
+        <section className="hidden rounded-[1.5rem] bg-white p-6 text-sm text-muted shadow-sm lg:block">
+          Select a child or scan a badge to record the next custody handover.
+        </section>
+      )}
+      </div>
     </div>
   );
 }

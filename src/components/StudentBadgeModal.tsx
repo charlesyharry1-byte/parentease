@@ -2,7 +2,7 @@
 
 import { QRCodeSVG } from "qrcode.react";
 import { Printer, X } from "lucide-react";
-import { Logo } from "./Logo";
+import { ParentEaseLogo } from "./ParentEaseLogo";
 import { useData } from "@/lib/data-context";
 import type { Student } from "@/lib/types";
 
@@ -58,7 +58,7 @@ function BadgeCard({ student }: { student: Student }) {
   return (
     <div className="mx-auto w-full max-w-sm rounded-2xl border border-slate-200/70 bg-white p-5 text-center shadow-md">
       <div className="flex flex-col items-center justify-center">
-        <Logo framed="showcase" className="h-16 w-auto" preload />
+        <ParentEaseLogo variant="dark" className="h-12 text-xl" />
       </div>
       <p className="mt-3 text-xs font-semibold uppercase tracking-[0.18em] text-coral">
         School Safety & Care

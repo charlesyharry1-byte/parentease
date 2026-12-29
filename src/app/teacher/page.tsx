@@ -348,7 +348,7 @@ function TeacherModule() {
       </section>
 
       <section className="rounded-[1.5rem] bg-white p-2 shadow-sm">
-        <div className="grid grid-cols-1 gap-2">
+        <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
           {CLASS_BAND_TABS.map((tab) => (
             <button
               key={tab.id}
@@ -425,7 +425,7 @@ function TeacherModule() {
           copy="Ask admin to enrol a student in this class level."
         />
       ) : (
-        <div className="space-y-3">
+        <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
           {classStudents.map((student) => {
             const selected = selectedIds.includes(student.id);
             return (
@@ -487,7 +487,7 @@ function TeacherModule() {
 
       {liveActive ? (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-[#3B0764]/60 p-3">
-          <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-[1.5rem] bg-white p-4 shadow-md">
+          <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-[1.5rem] bg-white p-4 shadow-md lg:max-w-2xl">
             <div className="mb-3 flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-xl font-extrabold">{liveActive.full_name}</h2>

@@ -187,7 +187,7 @@ function SecurityModule() {
 
   return (
     <div className="space-y-4">
-      <section className="rounded-[1.5rem] bg-gradient-to-br from-[#0D9488] to-[#3B0764] p-4 text-white shadow-md">
+      <section className="rounded-[1.5rem] bg-gradient-to-br from-[#0D9488] to-[#3B0764] p-4 text-white shadow-md lg:p-6">
         <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">
           Gate Security
         </p>
@@ -197,11 +197,13 @@ function SecurityModule() {
         </p>
       </section>
 
+      <div className="grid gap-4 lg:grid-cols-2">
       <QrScanner
         onScan={onScan}
         hint="Scan a student badge or pickup assistant pass"
       />
 
+      <div className="space-y-4">
       <label className="block space-y-1 rounded-[1.4rem] bg-white p-4 shadow-sm">
         <span className="text-sm font-semibold">Manual Student Lookup</span>
         <select
@@ -264,10 +266,12 @@ function SecurityModule() {
           </button>
         </section>
       ) : null}
+      </div>
+      </div>
 
       {pickupOpen && student ? (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-[#3B0764]/60 p-3">
-          <div className="w-full max-w-md space-y-3 rounded-[1.5rem] bg-white p-4 shadow-md">
+          <div className="w-full max-w-md space-y-3 rounded-[1.5rem] bg-white p-4 shadow-md lg:max-w-lg">
             <h3 className="text-lg font-bold">Confirm pickup person</h3>
             {canSelfDismissAtGate(student) && !pendingPass ? (
               <div className="space-y-2 rounded-2xl bg-emerald-50 p-3">

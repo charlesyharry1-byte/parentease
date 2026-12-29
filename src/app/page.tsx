@@ -146,7 +146,7 @@ export default function LoginPage() {
     <div className="grid gap-6 lg:grid-cols-[1.05fr_0.95fr] lg:items-start">
       <section className="overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-[#2E1065] via-[#4C1D95] to-[#0F766E] px-5 py-7 text-center shadow-md lg:sticky lg:top-28 lg:px-8 lg:py-12 lg:text-left">
         <div className="flex justify-center lg:justify-start">
-          <ParentEaseLogo variant="light" className="h-12 text-xl lg:h-14 lg:text-2xl" />
+          <ParentEaseLogo variant="light" className="h-12 md:h-14" />
         </div>
         <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#FDBA74]">
           Secure school login

@@ -18,7 +18,7 @@ export function Logo({
   return (
     <ParentEaseLogo
       variant={resolvedVariant}
-      className={className ?? (framed === "showcase" ? "h-12 text-xl" : "h-10 text-lg")}
+      className={className}
     />
   );
 }

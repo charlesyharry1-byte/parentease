@@ -1,33 +1,31 @@
 import Image from "next/image";
 
 type ParentEaseLogoProps = {
-  variant?: "light" | "dark";
+  variant?: "default" | "neutral";
   className?: string;
-  compact?: boolean;
 };
 
 export function ParentEaseLogo({
-  variant = "dark",
+  variant = "default",
   className,
-  compact = false,
 }: ParentEaseLogoProps) {
-  const src = compact
-    ? variant === "light"
-      ? "/logo-compact-white.png"
-      : "/logo-compact.png"
-    : variant === "light"
-      ? "/logo-white.png"
-      : "/logo.png";
+  const src =
+    variant === "neutral"
+      ? "/ParentEase-logo-neutral.png"
+      : "/ParentEase-logo.png";
+
+  const sizeClass =
+    variant === "neutral"
+      ? "h-6 md:h-7 w-auto object-contain"
+      : "h-7 w-auto object-contain";
 
   return (
     <Image
       src={src}
       alt="ParentEase"
-      width={1880}
-      height={compact ? 234 : 409}
-      className={`w-auto max-w-full object-contain ${
-        className ?? (compact ? "h-6 md:h-7" : "h-10 md:h-12")
-      }`}
+      width={1070}
+      height={236}
+      className={`max-w-full ${className ?? sizeClass}`}
       preload
     />
   );

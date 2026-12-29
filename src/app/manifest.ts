@@ -13,7 +13,7 @@ export default function manifest(): MetadataRoute.Manifest {
     orientation: "any",
     icons: [
       {
-        src: "/logo.png",
+        src: "/ParentEase-logo.png",
         sizes: "any",
         type: "image/png",
       },

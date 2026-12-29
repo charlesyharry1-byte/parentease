@@ -1,27 +1,35 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useMemo, useState } from "react";
-import { QrCode, Share2, Wallet } from "lucide-react";
+import { Phone, QrCode, Share2, Wallet } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
 import { ParentEaseLogo } from "@/components/ParentEaseLogo";
 import { RequireRole } from "@/components/RequireRole";
 import { classBand, isSelfDismissEligible } from "@/lib/class-level";
 import { SCAN_ACTION_LABELS } from "@/lib/constants";
-import { custodyBanner } from "@/lib/custody";
+import { custodyBanner, isOnSchoolBus, isSignedOffBus } from "@/lib/custody";
+import { formatCoord, secondsAgo } from "@/lib/bus-gps";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/data-context";
 import { formatNaira, formatTime } from "@/lib/format";
 import { tapHaptic } from "@/lib/session";
 import {
   findStudentsByWhatsApp,
+  getBusTripForRoute,
   listStudentCareLogs,
   listStudentScanLogs,
   pickupPassQrValue,
 } from "@/lib/store";
-import type { CareLog, PickupPass, ScanLog, Student } from "@/lib/types";
+import type { BusTrip, CareLog, PickupPass, ScanLog, Student } from "@/lib/types";
 import { pickupPassMessage } from "@/lib/whatsapp";
+
+const BusLiveMap = dynamic(
+  () => import("@/components/BusLiveMap").then((mod) => mod.BusLiveMap),
+  { ssr: false },
+);
 
 type TimelineItem = {
   id: string;
@@ -118,6 +126,7 @@ function ParentModule() {
     showWhatsApp,
     schoolProfile,
     refresh,
+    staff,
   } = useData();
   const [children, setChildren] = useState<Student[]>([]);
   const [timelines, setTimelines] = useState<Record<string, TimelineItem[]>>({});
@@ -128,6 +137,8 @@ function ParentModule() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
   const [dismissId, setDismissId] = useState<string | null>(null);
+  const [tripsByRoute, setTripsByRoute] = useState<Record<string, BusTrip | null>>({});
+  const [now, setNow] = useState(() => Date.now());
 
   const phone = session?.phone || session?.id || "";
 
@@ -171,6 +182,45 @@ function ParentModule() {
       ),
     [children, students],
   );
+
+  const watchedRoutes = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          liveChildren
+            .map((child) => child.bus_route?.trim())
+            .filter((route): route is string => Boolean(route)),
+        ),
+      ),
+    [liveChildren],
+  );
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (watchedRoutes.length === 0) return;
+    let cancelled = false;
+
+    async function loadTrips() {
+      const next: Record<string, BusTrip | null> = {};
+      for (const route of watchedRoutes) {
+        next[route] = await getBusTripForRoute(route);
+      }
+      if (!cancelled) setTripsByRoute(next);
+    }
+
+    void loadTrips();
+    const timer = window.setInterval(() => {
+      void loadTrips();
+    }, 2000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [watchedRoutes, students]);
 
   async function onCreatePass(student: Student) {
     if (!assistantName.trim() || !assistantPhone.trim()) {
@@ -257,6 +307,24 @@ function ParentModule() {
         const studentCare = careLogs.filter((log) => log.student_id === student.id);
         const snapshot = careSnapshot(student, studentCare);
         const pass = passByStudent[student.id] || student.active_pickup_pass;
+        const trip = student.bus_route ? tripsByRoute[student.bus_route] : null;
+        const childOnBus = isOnSchoolBus(student.custody_status);
+        const showLiveMap = Boolean(
+          childOnBus &&
+            trip?.is_active &&
+            trip.latitude != null &&
+            trip.longitude != null,
+        );
+        const signedOffBus = isSignedOffBus(student.custody_status);
+        const drivers = staff.filter((account) => account.role === "driver");
+        const driver =
+          drivers.find(
+            (account) =>
+              student.bus_route &&
+              account.bus_route?.toLowerCase() === student.bus_route.toLowerCase(),
+          ) || drivers[0];
+        const driverPhone = driver?.phone || null;
+        const updatedAgo = secondsAgo(trip?.last_updated, now);
         return (
           <article key={student.id} className="grid gap-4 lg:grid-cols-2">
             <div className="space-y-4">
@@ -273,6 +341,61 @@ function ParentModule() {
                 {student.last_custody_at ? ` · ${formatTime(student.last_custody_at)}` : ""}
               </p>
             </section>
+
+            {showLiveMap && trip?.latitude != null && trip.longitude != null ? (
+              <section className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
+                      Live school bus
+                    </p>
+                    <h3 className="mt-1 font-extrabold">
+                      {student.full_name} is on the bus
+                    </h3>
+                  </div>
+                  <span className="rounded-full bg-[#0D9488] px-2.5 py-1 text-[11px] font-semibold text-white">
+                    Last updated {updatedAgo ?? 0} second{updatedAgo === 1 ? "" : "s"} ago
+                  </span>
+                </div>
+                <BusLiveMap latitude={trip.latitude} longitude={trip.longitude} />
+                <p className="text-sm text-muted">
+                  {formatCoord(trip.latitude)}, {formatCoord(trip.longitude)}
+                  {trip.speed_kmh != null ? ` · ${trip.speed_kmh} km/h` : ""}
+                </p>
+                {driverPhone ? (
+                  <a
+                    href={`tel:${driverPhone}`}
+                    className="tap flex w-full items-center justify-center gap-2 rounded-2xl bg-[#3B0764] font-semibold text-white"
+                  >
+                    <Phone className="h-4 w-4" />
+                    Call Bus Driver
+                  </a>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      notify("The bus driver’s phone number is not on file yet.", "error")
+                    }
+                    className="tap flex w-full items-center justify-center gap-2 rounded-2xl bg-[#3B0764] font-semibold text-white"
+                  >
+                    <Phone className="h-4 w-4" />
+                    Call Bus Driver
+                  </button>
+                )}
+              </section>
+            ) : signedOffBus ? (
+              <section className="rounded-[1.5rem] bg-emerald-600 p-4 text-white shadow-sm">
+                <p className="text-sm font-extrabold">
+                  ✅ Dropped Off & Signed Out of Bus at{" "}
+                  {student.last_custody_at ? formatTime(student.last_custody_at) : "just now"} — Live
+                  Tracking Ended
+                </p>
+              </section>
+            ) : childOnBus ? (
+              <section className="rounded-[1.5rem] bg-white p-4 text-sm text-muted shadow-sm">
+                Waiting for the school bus to publish a live GPS location.
+              </section>
+            ) : null}
 
             <section className="rounded-[1.5rem] bg-white p-4 shadow-sm">
               <h3 className="mb-2 font-bold">Live Care Digest & Timeline</h3>

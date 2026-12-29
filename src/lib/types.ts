@@ -103,6 +103,17 @@ export type CareLog = {
   created_at: string;
 };
 
+export type BusTrip = {
+  id: string;
+  route_name: string | null;
+  driver_name: string | null;
+  is_active: boolean;
+  latitude: number | null;
+  longitude: number | null;
+  speed_kmh: number | null;
+  last_updated: string | null;
+};
+
 export type StaffAccount = {
   id: string;
   full_name: string;

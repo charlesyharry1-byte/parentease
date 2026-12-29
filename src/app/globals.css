@@ -73,6 +73,23 @@ textarea {
   -webkit-backdrop-filter: blur(18px);
 }
 
+.bus-live-pin {
+  background: transparent;
+  border: 0;
+}
+
+.bus-live-pin-inner {
+  display: flex;
+  height: 42px;
+  width: 42px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #3b0764;
+  box-shadow: 0 8px 18px rgb(59 7 100 / 0.28);
+  font-size: 20px;
+}
+
 .splash-screen {
   background: #f8f5ff;
 }

@@ -17,6 +17,7 @@ import {
 import { friendlyError, getSupabase } from "./supabase";
 import type {
   CareCategory,
+  BusTrip,
   CareLog,
   NewStaffInput,
   NewStudentInput,
@@ -46,6 +47,7 @@ type StudentRow = {
   custody_status?: string | null;
   last_custody_holder?: string | null;
   last_custody_at?: string | null;
+  last_custody_time?: string | null;
   active_pickup_pass?: unknown;
   can_self_dismiss?: boolean | null;
   created_at: string;
@@ -73,6 +75,17 @@ type CareRow = {
 };
 
 type StaffRow = Record<string, unknown>;
+
+type BusTripRow = {
+  id: string;
+  route_name?: string | null;
+  driver_name?: string | null;
+  is_active?: boolean | null;
+  latitude?: number | string | null;
+  longitude?: number | string | null;
+  speed_kmh?: number | string | null;
+  last_updated?: string | null;
+};
 
 const SCAN_ACTIONS: ScanAction[] = [
   "morning_checkin",
@@ -227,7 +240,7 @@ function mapStudent(row: StudentRow): Student {
     pickup_otp: row.pickup_otp ?? null,
     custody_status: row.custody_status || CUSTODY.home,
     last_custody_holder: row.last_custody_holder ?? null,
-    last_custody_at: row.last_custody_at ?? null,
+    last_custody_at: row.last_custody_at ?? row.last_custody_time ?? null,
     active_pickup_pass: parsePickupPass(row.active_pickup_pass),
     can_self_dismiss: asBoolean(row.can_self_dismiss),
     created_at: String(row.created_at),
@@ -262,17 +275,60 @@ function mapCare(row: CareRow): CareLog {
   };
 }
 
+function looksLikeEmail(value: string | null): boolean {
+  return Boolean(value && value.includes("@"));
+}
+
 function mapStaff(row: StaffRow): StaffAccount {
+  const contact = staffField(row, ["phone_or_email"]);
+  const email =
+    staffField(row, ["email", "staff_email", "login_email", "username"]) ||
+    (looksLikeEmail(contact) ? contact : null);
+  const phone =
+    staffField(row, ["phone", "phone_number", "whatsapp", "staff_phone"]) ||
+    (contact && !looksLikeEmail(contact) ? contact : null);
   return {
     id: String(row.id ?? ""),
     full_name: staffField(row, ["full_name", "name", "staff_name"]) || "Staff",
-    email: staffField(row, ["email", "staff_email", "login_email", "username"]),
-    phone: staffField(row, ["phone", "phone_number", "whatsapp", "staff_phone"]),
+    email,
+    phone,
     pin: staffField(row, ["pin", "pin_code", "staff_pin", "login_pin", "access_pin", "passcode"]) || "",
     role: asStaffRole(String(row.role ?? row.staff_role ?? row.account_role ?? "admin")),
-    bus_route: staffField(row, ["bus_route", "route", "assigned_route"]),
+    bus_route: staffField(row, [
+      "bus_route",
+      "route",
+      "assigned_route",
+      "assigned_route_or_class",
+    ]),
     created_at: String(row.created_at ?? new Date().toISOString()),
   };
+}
+
+function asNumber(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const next = Number(value);
+  return Number.isFinite(next) ? next : null;
+}
+
+function mapBusTrip(row: BusTripRow): BusTrip {
+  return {
+    id: String(row.id),
+    route_name: row.route_name ?? null,
+    driver_name: row.driver_name ?? null,
+    is_active: asBoolean(row.is_active),
+    latitude: asNumber(row.latitude),
+    longitude: asNumber(row.longitude),
+    speed_kmh: asNumber(row.speed_kmh),
+    last_updated: row.last_updated ?? null,
+  };
+}
+
+function withLiveCustodyColumns(patch: Record<string, unknown>): Record<string, unknown> {
+  const next = { ...patch };
+  if ("last_custody_at" in next && !("last_custody_time" in next)) {
+    next.last_custody_time = next.last_custody_at;
+  }
+  return next;
 }
 
 function raise(error: { message: string } | null): never {
@@ -357,6 +413,7 @@ export async function addStudent(input: NewStudentInput): Promise<Student> {
     custody_status: CUSTODY.home,
     last_custody_holder: "Parent / Home",
     last_custody_at: new Date().toISOString(),
+    last_custody_time: new Date().toISOString(),
     active_pickup_pass: null,
     can_self_dismiss: false,
   };
@@ -366,10 +423,23 @@ export async function addStudent(input: NewStudentInput): Promise<Student> {
   if (!first.error) return mapStudent(first.data as StudentRow);
   if (!missingColumn(first.error.message)) raise(first.error);
 
-  const fallbackPayload = { ...payload };
+  const retryPayload = { ...payload };
+  if (/last_custody_at/i.test(first.error.message)) delete retryPayload.last_custody_at;
+  if (/last_custody_time/i.test(first.error.message)) delete retryPayload.last_custody_time;
+  if (
+    retryPayload.last_custody_at !== payload.last_custody_at ||
+    retryPayload.last_custody_time !== payload.last_custody_time
+  ) {
+    const retry = await supabase.from("students").insert(retryPayload).select("*").single();
+    if (!retry.error) return mapStudent(retry.data as StudentRow);
+    if (!missingColumn(retry.error.message)) raise(retry.error);
+  }
+
+  const fallbackPayload = { ...retryPayload };
   delete fallbackPayload.custody_status;
   delete fallbackPayload.last_custody_holder;
   delete fallbackPayload.last_custody_at;
+  delete fallbackPayload.last_custody_time;
   delete fallbackPayload.active_pickup_pass;
   delete fallbackPayload.can_self_dismiss;
   const fallback = await supabase
@@ -386,19 +456,38 @@ export async function updateStudent(
   patch: Record<string, unknown>,
 ): Promise<Student> {
   const supabase = getSupabase();
+  const livePatch = withLiveCustodyColumns(patch);
   const { data, error } = await supabase
     .from("students")
-    .update(patch)
+    .update(livePatch)
     .eq("id", id)
     .select("*")
     .single();
   if (!error) return mapStudent(data as StudentRow);
   if (!missingColumn(error.message)) raise(error);
 
-  const fallbackPatch = { ...patch };
+  const retryPatch = { ...livePatch };
+  if (/last_custody_at/i.test(error.message)) delete retryPatch.last_custody_at;
+  if (/last_custody_time/i.test(error.message)) delete retryPatch.last_custody_time;
+  if (
+    retryPatch.last_custody_at !== livePatch.last_custody_at ||
+    retryPatch.last_custody_time !== livePatch.last_custody_time
+  ) {
+    const retry = await supabase
+      .from("students")
+      .update(retryPatch)
+      .eq("id", id)
+      .select("*")
+      .single();
+    if (!retry.error) return mapStudent(retry.data as StudentRow);
+    if (!missingColumn(retry.error.message)) raise(retry.error);
+  }
+
+  const fallbackPatch = { ...retryPatch };
   delete fallbackPatch.custody_status;
   delete fallbackPatch.last_custody_holder;
   delete fallbackPatch.last_custody_at;
+  delete fallbackPatch.last_custody_time;
   delete fallbackPatch.active_pickup_pass;
   delete fallbackPatch.can_self_dismiss;
   if (Object.keys(fallbackPatch).length === 0) {
@@ -530,6 +619,7 @@ export async function transferCustody(input: {
     custody_status: input.status,
     last_custody_holder: input.holder,
     last_custody_at: log.created_at,
+    last_custody_time: log.created_at,
   });
   return {
     student: {
@@ -843,6 +933,99 @@ export async function saveSchoolProfile(
     }
   }
   return next;
+}
+
+async function findTripByRoute(routeName: string): Promise<BusTrip | null> {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from("bus_trips")
+    .select("*")
+    .eq("route_name", routeName)
+    .order("last_updated", { ascending: false })
+    .limit(1);
+  if (error) {
+    if (missingRelation(error.message) || missingColumn(error.message)) return null;
+    raise(error);
+  }
+  const row = ((data ?? []) as BusTripRow[])[0];
+  return row ? mapBusTrip(row) : null;
+}
+
+export async function getBusTripForRoute(routeName: string | null | undefined): Promise<BusTrip | null> {
+  const route = routeName?.trim();
+  if (!route) return null;
+  return findTripByRoute(route);
+}
+
+export async function startBusTrip(input: {
+  route_name: string;
+  driver_name: string;
+}): Promise<BusTrip | null> {
+  const supabase = getSupabase();
+  const existing = await findTripByRoute(input.route_name);
+  const payload = {
+    route_name: input.route_name,
+    driver_name: input.driver_name,
+    is_active: true,
+    last_updated: new Date().toISOString(),
+  };
+  if (existing) {
+    const { data, error } = await supabase
+      .from("bus_trips")
+      .update(payload)
+      .eq("id", existing.id)
+      .select("*")
+      .single();
+    if (error) raise(error);
+    return mapBusTrip(data as BusTripRow);
+  }
+  const { data, error } = await supabase.from("bus_trips").insert(payload).select("*").single();
+  if (error) raise(error);
+  return mapBusTrip(data as BusTripRow);
+}
+
+export async function updateBusTripLocation(input: {
+  route_name: string;
+  driver_name: string;
+  latitude: number;
+  longitude: number;
+  speed_kmh: number;
+}): Promise<void> {
+  const supabase = getSupabase();
+  const existing = await findTripByRoute(input.route_name);
+  const payload = {
+    route_name: input.route_name,
+    driver_name: input.driver_name,
+    is_active: true,
+    latitude: input.latitude,
+    longitude: input.longitude,
+    speed_kmh: input.speed_kmh,
+    last_updated: new Date().toISOString(),
+  };
+  if (existing) {
+    const { error } = await supabase.from("bus_trips").update(payload).eq("id", existing.id);
+    if (error) raise(error);
+    return;
+  }
+  const { error } = await supabase.from("bus_trips").insert(payload);
+  if (error) raise(error);
+}
+
+export async function stopBusTrip(routeName: string): Promise<void> {
+  const existing = await findTripByRoute(routeName);
+  if (!existing) return;
+  const supabase = getSupabase();
+  const { error } = await supabase
+    .from("bus_trips")
+    .update({
+      is_active: false,
+      latitude: null,
+      longitude: null,
+      speed_kmh: null,
+      last_updated: new Date().toISOString(),
+    })
+    .eq("id", existing.id);
+  if (error) raise(error);
 }
 
 function demoStaffAccounts(): StaffAccount[] {

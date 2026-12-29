@@ -61,6 +61,14 @@ export function isPickedUp(status: string): boolean {
   return status.startsWith("Picked Up by ") || status === CUSTODY.droppedHome;
 }
 
+export function isOnSchoolBus(status: string): boolean {
+  return status === CUSTODY.busMorning || status === CUSTODY.busAfternoon;
+}
+
+export function isSignedOffBus(status: string): boolean {
+  return status === CUSTODY.gateHandover || status === CUSTODY.droppedHome;
+}
+
 export function deriveCustodyFromScans(scans: ScanLog[]): {
   status: string;
   holder: string | null;

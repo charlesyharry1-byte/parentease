@@ -45,10 +45,10 @@ Open [http://localhost:3000](http://localhost:3000).
 
 1. Create a Supabase project.
 2. Copy `.env.local.example` to `.env.local` and paste your project URL and anon/publishable key.
-3. Run `schema.sql` in the Supabase SQL editor so `staff_accounts` and the custody columns exist.
+3. Run `schema.sql` in the Supabase SQL editor so `staff_accounts`, `bus_trips`, and the custody columns exist.
 4. Restart `npm run dev`.
 
-The app reads and writes `students`, `scan_logs`, `care_logs`, `staff_accounts`, and `school_profile` through `@supabase/supabase-js`. School name and neighborhood can also be saved in the browser if the profile table is not yet available.
+The app reads and writes `students`, `scan_logs`, `care_logs`, `staff_accounts`, `school_profile`, and `bus_trips` through `@supabase/supabase-js`. School name and neighborhood can also be saved in the browser if the profile table is not yet available. Live bus GPS starts only while a child is in school-bus custody and stops when the last student is signed off.
 
 ## Stack
 
@@ -57,3 +57,4 @@ The app reads and writes `students`, `scan_logs`, `care_logs`, `staff_accounts`,
 - Supabase (`@supabase/supabase-js`)
 - `qrcode.react` for student badges and pickup passes
 - `html5-qrcode` for rear-camera scanning
+- Leaflet and OpenStreetMap for custody-locked live bus tracking

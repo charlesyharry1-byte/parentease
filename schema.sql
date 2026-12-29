@@ -78,6 +78,19 @@ create table if not exists public.staff_accounts (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.bus_trips (
+  id uuid primary key default gen_random_uuid(),
+  route_name text,
+  driver_name text,
+  is_active boolean not null default false,
+  latitude double precision,
+  longitude double precision,
+  speed_kmh double precision,
+  last_updated timestamptz
+);
+
+alter table public.students add column if not exists last_custody_time timestamptz;
+
 create table if not exists public.school_profile (
   id text primary key default 'default',
   school_name text not null default 'Fortland International Academy, Abuja',
@@ -106,6 +119,7 @@ alter table public.scan_logs enable row level security;
 alter table public.care_logs enable row level security;
 alter table public.staff_accounts enable row level security;
 alter table public.school_profile enable row level security;
+alter table public.bus_trips enable row level security;
 
 drop policy if exists "Public read students" on public.students;
 drop policy if exists "Public insert students" on public.students;
@@ -157,12 +171,23 @@ create policy "Public insert school_profile" on public.school_profile for insert
 create policy "Public update school_profile" on public.school_profile for update using (true) with check (true);
 create policy "Public delete school_profile" on public.school_profile for delete using (true);
 
+drop policy if exists "Public read bus_trips" on public.bus_trips;
+drop policy if exists "Public insert bus_trips" on public.bus_trips;
+drop policy if exists "Public update bus_trips" on public.bus_trips;
+drop policy if exists "Public delete bus_trips" on public.bus_trips;
+
+create policy "Public read bus_trips" on public.bus_trips for select using (true);
+create policy "Public insert bus_trips" on public.bus_trips for insert with check (true);
+create policy "Public update bus_trips" on public.bus_trips for update using (true) with check (true);
+create policy "Public delete bus_trips" on public.bus_trips for delete using (true);
+
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on public.students to anon, authenticated;
 grant select, insert, update, delete on public.scan_logs to anon, authenticated;
 grant select, insert, update, delete on public.care_logs to anon, authenticated;
 grant select, insert, update, delete on public.staff_accounts to anon, authenticated;
 grant select, insert, update, delete on public.school_profile to anon, authenticated;
+grant select, insert, update, delete on public.bus_trips to anon, authenticated;
 
 insert into public.staff_accounts (full_name, email, phone, pin, role, bus_route)
 select 'School Proprietor', 'admin@parentease.ng', '+2348000001111', '1111', 'admin', null

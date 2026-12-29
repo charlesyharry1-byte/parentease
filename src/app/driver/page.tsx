@@ -2,17 +2,19 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bus, School, Home } from "lucide-react";
+import { Bus, Home, MapPinned, School } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
 import { RequireRole } from "@/components/RequireRole";
 import { CUSTODY } from "@/lib/constants";
-import { custodyTone } from "@/lib/custody";
+import { custodyTone, isOnSchoolBus } from "@/lib/custody";
 import { useAuth } from "@/lib/auth-context";
+import { formatCoord } from "@/lib/bus-gps";
 import { useData } from "@/lib/data-context";
 import { tapHaptic } from "@/lib/session";
 import { findStudentByQr } from "@/lib/store";
 import type { Student } from "@/lib/types";
+import { useDriverGps } from "@/lib/use-driver-gps";
 import {
   afternoonBusMessage,
   busBoardingMessage,
@@ -55,6 +57,26 @@ function DriverModule() {
   }, [students, session]);
 
   const selected = routeStudents.find((student) => student.id === selectedId) || null;
+  const onBoardCount = routeStudents.filter((student) =>
+    isOnSchoolBus(student.custody_status),
+  ).length;
+  const routeName =
+    (session?.bus_route &&
+    routeStudents.some(
+      (student) =>
+        student.bus_route?.toLowerCase() === session.bus_route?.toLowerCase(),
+    )
+      ? session.bus_route
+      : routeStudents[0]?.bus_route) ||
+    session?.bus_route ||
+    "Bus A";
+
+  const { tracking, simulating, endedBanner, fix, simulateAbujaRoute } = useDriverGps({
+    routeName,
+    driverName: session?.name || "School Bus Driver",
+    onBoardCount,
+    notify,
+  });
 
   const onScan = useCallback(
     (code: string) => {
@@ -109,6 +131,56 @@ function DriverModule() {
         <p className="mt-1 text-sm text-white/80">
           {session?.bus_route || "All school buses"} · {routeStudents.length} children
         </p>
+      </section>
+
+      {endedBanner ? (
+        <section className="rounded-[1.5rem] bg-emerald-600 p-4 text-white shadow-sm">
+          <p className="text-sm font-extrabold">
+            All Students Safely Dropped Off — Live GPS Tracking Automatically Ended
+          </p>
+        </section>
+      ) : null}
+
+      <section className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
+              Custody-locked GPS
+            </p>
+            <h2 className="mt-1 text-lg font-extrabold">
+              {tracking ? "Live GPS broadcasting" : "GPS idle until first boarding"}
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              {onBoardCount} student{onBoardCount === 1 ? "" : "s"} currently on {routeName}.
+              Tracking starts on the first boarding and ends when the last child is signed off.
+            </p>
+          </div>
+          <span
+            className={`rounded-full px-2.5 py-1 text-[11px] font-semibold text-white ${
+              tracking ? "bg-[#0D9488]" : "bg-slate-400"
+            }`}
+          >
+            {tracking ? (simulating ? "Simulating" : "Live") : "Off"}
+          </span>
+        </div>
+        {fix ? (
+          <p className="rounded-2xl bg-teal-50 px-3 py-2 text-sm text-teal-950">
+            {formatCoord(fix.latitude)}, {formatCoord(fix.longitude)} · {fix.speed_kmh} km/h
+          </p>
+        ) : null}
+        {onBoardCount > 0 ? (
+          <button
+            type="button"
+            onClick={() => {
+              tapHaptic();
+              simulateAbujaRoute();
+            }}
+            className="tap flex w-full items-center justify-center gap-2 rounded-2xl bg-[#3B0764] px-3 text-sm font-bold text-white shadow-sm"
+          >
+            <MapPinned className="h-5 w-5" />
+            Simulate Abuja Route Movement
+          </button>
+        ) : null}
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">

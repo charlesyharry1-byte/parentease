@@ -1,3 +1,4 @@
+import { TeacherShell } from "@/components/teacher/TeacherShell";
 import { requireModuleRole } from "@/lib/require-module";
 
 export default async function TeacherLayout({
@@ -6,5 +7,5 @@ export default async function TeacherLayout({
   children: React.ReactNode;
 }) {
   await requireModuleRole("teacher");
-  return children;
+  return <TeacherShell>{children}</TeacherShell>;
 }

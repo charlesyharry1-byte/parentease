@@ -1,3 +1,4 @@
+import { SecurityShell } from "@/components/security/SecurityShell";
 import { requireModuleRole } from "@/lib/require-module";
 
 export default async function SecurityLayout({
@@ -6,5 +7,5 @@ export default async function SecurityLayout({
   children: React.ReactNode;
 }) {
   await requireModuleRole("gate");
-  return children;
+  return <SecurityShell>{children}</SecurityShell>;
 }

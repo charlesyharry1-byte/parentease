@@ -1,3 +1,4 @@
+import { DriverShell } from "@/components/driver/DriverShell";
 import { requireModuleRole } from "@/lib/require-module";
 
 export default async function DriverLayout({
@@ -6,5 +7,5 @@ export default async function DriverLayout({
   children: React.ReactNode;
 }) {
   await requireModuleRole("driver");
-  return children;
+  return <DriverShell>{children}</DriverShell>;
 }

@@ -1,66 +1,35 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CheckSquare, DoorOpen, GraduationCap, HeartPulse, Send, Square } from "lucide-react";
+import { CheckSquare, DoorOpen, GraduationCap, HeartPulse, Square } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
-import { EntranceReceiveScanner } from "@/components/EntranceReceiveScanner";
 import { LoadingState } from "@/components/LoadingState";
-import { RequireRole } from "@/components/RequireRole";
 import {
   CLASS_BAND_TABS,
   classBand,
   classBandLabel,
 } from "@/lib/class-level";
 import {
-  BATCH_CARE_ACTIONS,
   CARE_EMOJI_PRESETS,
-  CUSTODY,
   PRIMARY_ACADEMIC_PRESETS,
-  PRIMARY_BATCH_ACTIONS,
   PRIMARY_WELLNESS_PRESETS,
   SECONDARY_ATTENDANCE_PRESETS,
-  SECONDARY_BATCH_ACTIONS,
   SECONDARY_CONDUCT_PRESETS,
   pickedUpStatus,
 } from "@/lib/constants";
-import { isAtEntrance, isInClass, isPickedUp } from "@/lib/custody";
+import { isInClass, isPickedUp } from "@/lib/custody";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/data-context";
 import { tapHaptic } from "@/lib/session";
-import { listStudentCareLogs, listStudentScanLogs } from "@/lib/store";
 import {
-  type CareCategory,
-  type ClassBand,
-  type Student,
-  type WhatsAppPreviewPayload,
-} from "@/lib/types";
-import {
-  endOfDayDigestMessage,
-  exeatAlertMessage,
-  sickBayAlertMessage,
-} from "@/lib/whatsapp";
+  batchActionsFor,
+  isPresentInClass,
+  isWaitingAtEntrance,
+} from "@/lib/teacher-desk";
+import { type CareCategory, type ClassBand, type Student } from "@/lib/types";
+import { exeatAlertMessage, sickBayAlertMessage } from "@/lib/whatsapp";
 
-export default function TeacherPage() {
-  return (
-    <RequireRole roles={["teacher"]}>
-      <TeacherModule />
-    </RequireRole>
-  );
-}
-
-function isPresent(student: Student): boolean {
-  if (isPickedUp(student.custody_status)) return false;
-  if (student.custody_status === CUSTODY.home) return false;
-  return isInClass(student.custody_status) || isAtEntrance(student.custody_status);
-}
-
-function batchActionsFor(band: ClassBand) {
-  if (band === "primary") return PRIMARY_BATCH_ACTIONS;
-  if (band === "secondary") return SECONDARY_BATCH_ACTIONS;
-  return BATCH_CARE_ACTIONS;
-}
-
-function TeacherModule() {
+export default function TeacherRosterPage() {
   const { session } = useAuth();
   const {
     ready,
@@ -83,16 +52,11 @@ function TeacherModule() {
   const [busy, setBusy] = useState(false);
 
   const classStudents = useMemo(
-    () =>
-      students.filter((student) => classBand(student.section) === band),
+    () => students.filter((student) => classBand(student.section) === band),
     [students, band],
   );
   const presentStudents = useMemo(
-    () => classStudents.filter(isPresent),
-    [classStudents],
-  );
-  const entranceStudents = useMemo(
-    () => classStudents.filter((student) => isAtEntrance(student.custody_status)),
+    () => classStudents.filter(isPresentInClass),
     [classStudents],
   );
   const selectedStudents = useMemo(
@@ -143,48 +107,15 @@ function TeacherModule() {
     setSelectedIds(presentStudents.map((student) => student.id));
   }
 
-  async function receiveInClass(student: Student, options?: { quiet?: boolean }) {
-    if (isInClass(student.custody_status) || isPickedUp(student.custody_status)) {
-      return;
-    }
-    if (!isAtEntrance(student.custody_status)) {
-      notify(
-        `${student.full_name} must be received at the school entrance before class handover.`,
-        "error",
-      );
-      throw new Error("Entrance receive required");
-    }
-    await recordCustody(
-      {
-        student_id: student.id,
-        action: "class_received",
-        status: CUSTODY.inClass,
-        holder: session?.name || "Class Teacher",
-      },
-      { silent: true },
+  function requireInClass(student: Student): boolean {
+    if (isInClass(student.custody_status)) return true;
+    notify(
+      isWaitingAtEntrance(student)
+        ? `Accept ${student.full_name} into class on the Entrance tab before logging care.`
+        : `${student.full_name} must be received at the school entrance first.`,
+      "info",
     );
-    if (!options?.quiet) {
-      notify(`${student.full_name} is now in class.`, "success", 2000);
-    }
-  }
-
-  async function acceptAllIntoClass() {
-    if (entranceStudents.length === 0) return;
-    tapHaptic();
-    setBusy(true);
-    try {
-      for (const student of entranceStudents) {
-        await receiveInClass(student, { quiet: true });
-      }
-      notify(
-        `${entranceStudents.length} student${entranceStudents.length === 1 ? "" : "s"} accepted into class.`,
-        "success",
-      );
-    } catch {
-      // Toast is shown by the data layer.
-    } finally {
-      setBusy(false);
-    }
+    return false;
   }
 
   async function logCare(
@@ -193,10 +124,10 @@ function TeacherModule() {
     action: string,
     extra?: { temperature?: number | null; urgent?: boolean; note?: string | null },
   ) {
+    if (!requireInClass(student)) return;
     tapHaptic();
     setBusy(true);
     try {
-      await receiveInClass(student);
       const urgentAlert = Boolean(extra?.urgent);
       const log = await recordCare({
         student_id: student.id,
@@ -241,10 +172,10 @@ function TeacherModule() {
   }
 
   async function issueExeat(student: Student) {
+    if (!requireInClass(student)) return;
     tapHaptic();
     setBusy(true);
     try {
-      await receiveInClass(student);
       const log = await recordCare({
         student_id: student.id,
         category: "exeat",
@@ -278,19 +209,17 @@ function TeacherModule() {
     }
   }
 
-  async function applyBatch(action: (typeof BATCH_CARE_ACTIONS)[number]) {
-    if (selectedStudents.length === 0) {
-      notify("Select students first, or tap Select All Present.", "error");
+  async function applyBatch(action: (typeof batchActions)[number]) {
+    const readyStudents = selectedStudents.filter(isPresentInClass);
+    if (readyStudents.length === 0) {
+      notify("Select students who are already in class, or tap Select All Present.", "error");
       return;
     }
     tapHaptic();
     setBusy(true);
     try {
-      for (const student of selectedStudents) {
-        await receiveInClass(student);
-      }
       await recordCareBatch(
-        selectedStudents.map((student) => ({
+        readyStudents.map((student) => ({
           student_id: student.id,
           category: action.category,
           action: action.action,
@@ -304,70 +233,6 @@ function TeacherModule() {
     }
   }
 
-  async function compileDigest(student: Student): Promise<WhatsAppPreviewPayload> {
-    const [logs, scans] = await Promise.all([
-      listStudentCareLogs(student.id),
-      listStudentScanLogs(student.id),
-    ]);
-    return {
-      toName: student.parent_name,
-      toPhone: student.parent_whatsapp,
-      title: "Daily WhatsApp Digest",
-      message: endOfDayDigestMessage(student, logs, scans),
-    };
-  }
-
-  async function sendDigest(student: Student) {
-    tapHaptic();
-    setBusy(true);
-    try {
-      const payload = await compileDigest(student);
-      await recordCare({
-        student_id: student.id,
-        category: "digest",
-        action: "Daily care digest sent",
-        logged_by: session?.name || "Class Teacher",
-      });
-      showWhatsApp(payload);
-    } catch (err) {
-      notify(
-        err instanceof Error ? err.message : "Could not compile today’s digest.",
-        "error",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function sendAllDigests() {
-    if (classStudents.length === 0) return;
-    tapHaptic();
-    setBusy(true);
-    try {
-      const payloads: WhatsAppPreviewPayload[] = [];
-      for (const student of classStudents) {
-        payloads.push(await compileDigest(student));
-      }
-      await recordCareBatch(
-        classStudents.map((student) => ({
-          student_id: student.id,
-          category: "digest" as const,
-          action: "Daily care digest sent",
-          logged_by: session?.name || "Class Teacher",
-        })),
-      );
-      const [first, ...rest] = payloads;
-      if (first) showWhatsApp({ ...first, remaining: rest });
-    } catch (err) {
-      notify(
-        err instanceof Error ? err.message : "Could not compile class digests.",
-        "error",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
   if (!ready) return <LoadingState label="Loading class students…" />;
 
   const tabCopy = CLASS_BAND_TABS.find((tab) => tab.id === band);
@@ -376,32 +241,13 @@ function TeacherModule() {
     <div className="space-y-4">
       <section className="rounded-[1.5rem] bg-gradient-to-br from-[#F97316] to-[#3B0764] p-4 text-white shadow-md">
         <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">
-          Class Teacher Desk
+          Class Roster & Care
         </p>
-        <h1 className="mt-1 text-2xl font-extrabold">Live class desk</h1>
+        <h1 className="mt-1 text-2xl font-extrabold">Academic logs</h1>
         <p className="mt-1 text-sm text-white/80">
-          Receive morning arrivals, accept them into class, then log care and send digests.
+          Choose a class, run a batch action, then tap a student card to log care.
         </p>
       </section>
-
-      <EntranceReceiveScanner scannerId="teacher-entrance-qr" students={students} />
-
-      {entranceStudents.length > 0 ? (
-        <section className="space-y-3 rounded-[1.5rem] bg-amber-50 p-4 shadow-sm">
-          <p className="text-base font-extrabold text-amber-950">
-            {entranceStudents.length} Student{entranceStudents.length === 1 ? "" : "s"} Arrived
-            at Entrance — Ready for Class Handover
-          </p>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void acceptAllIntoClass()}
-            className="tap w-full rounded-2xl bg-[#0D9488] text-sm font-bold text-white disabled:opacity-60"
-          >
-            Accept All into Class
-          </button>
-        </section>
-      ) : null}
 
       <section className="rounded-[1.5rem] bg-white p-2 shadow-sm">
         <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
@@ -462,15 +308,6 @@ function TeacherModule() {
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void sendAllDigests()}
-            className="tap flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0D9488] text-sm font-semibold text-white disabled:opacity-60"
-          >
-            <Send className="h-4 w-4" />
-            Send All Class Digests
-          </button>
         </section>
       ) : null}
 
@@ -484,6 +321,7 @@ function TeacherModule() {
         <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">
           {classStudents.map((student) => {
             const selected = selectedIds.includes(student.id);
+            const waiting = isWaitingAtEntrance(student);
             return (
               <article key={student.id} className="rounded-[1.4rem] bg-white p-4 shadow-sm">
                 <div className="flex items-start gap-3">
@@ -503,15 +341,7 @@ function TeacherModule() {
                     type="button"
                     onClick={() => {
                       tapHaptic();
-                      if (!isInClass(student.custody_status)) {
-                        notify(
-                          isAtEntrance(student.custody_status)
-                            ? `Tap In Class to accept ${student.full_name} before logging care.`
-                            : `${student.full_name} must be received at the school entrance first.`,
-                          "info",
-                        );
-                        return;
-                      }
+                      if (!requireInClass(student)) return;
                       setActive(student);
                       setNote("");
                       setHomeworkNote("");
@@ -532,30 +362,13 @@ function TeacherModule() {
                     <p className="mt-2 text-sm text-muted">
                       {todayCount(student.id)} class updates today
                     </p>
+                    {waiting ? (
+                      <p className="mt-2 text-xs font-semibold text-amber-800">
+                        Waiting at entrance — accept them on the Entrance tab.
+                      </p>
+                    ) : null}
                   </button>
                 </div>
-                {isAtEntrance(student.custody_status) ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => {
-                      tapHaptic();
-                      void receiveInClass(student);
-                    }}
-                    className="tap mt-3 w-full rounded-2xl bg-[#3B0764] text-sm font-bold text-white disabled:opacity-60"
-                  >
-                    In Class
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void sendDigest(student)}
-                  className="tap mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0D9488] text-sm font-semibold text-white disabled:opacity-60"
-                >
-                  <Send className="h-4 w-4" />
-                  Send Daily WhatsApp Digest
-                </button>
               </article>
             );
           })}

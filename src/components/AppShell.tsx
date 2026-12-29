@@ -3,12 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import {
-  Bus,
-  GraduationCap,
-  LogOut,
-  ScanLine,
-} from "lucide-react";
+import { LogOut } from "lucide-react";
 import { ParentEaseLogo } from "./ParentEaseLogo";
 import { ToastHost } from "./ToastHost";
 import { WhatsAppPreview } from "./WhatsAppPreview";
@@ -19,11 +14,11 @@ import { useData } from "@/lib/data-context";
 import { schoolDisplayLine } from "@/lib/school-profile";
 import type { AppRole } from "@/lib/types";
 
-const NAV: Record<AppRole, { href: string; label: string; icon: typeof Bus }[]> = {
+const NAV: Record<AppRole, { href: string; label: string }[]> = {
   admin: [],
-  gate: [{ href: "/security", label: "Gate", icon: ScanLine }],
-  driver: [{ href: "/driver", label: "Bus Route", icon: Bus }],
-  teacher: [{ href: "/teacher", label: "Class", icon: GraduationCap }],
+  gate: [],
+  driver: [],
+  teacher: [],
   parent: [],
 };
 
@@ -39,7 +34,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isLogin = pathname === "/";
   const [mounted, setMounted] = useState(false);
   const expectedRole = requiredRoleForPath(pathname);
-  const moduleLayoutOwnsNav = session?.role === "admin" || session?.role === "parent";
+  const moduleLayoutOwnsNav = Boolean(session);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setMounted(true), 0);
@@ -102,7 +97,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </p>
           <nav className="mt-8 flex flex-1 flex-col gap-1">
             {nav.map((item) => {
-              const Icon = item.icon;
               const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
               return (
                 <Link
@@ -112,7 +106,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     active ? "bg-white text-[#3B0764]" : "text-white/85 hover:bg-white/10"
                   }`}
                 >
-                  <Icon className="h-5 w-5" />
                   {item.label}
                 </Link>
               );
@@ -241,7 +234,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             style={{ gridTemplateColumns: `repeat(${Math.max(nav.length, 1)}, minmax(0, 1fr))` }}
           >
             {nav.map((item) => {
-              const Icon = item.icon;
               const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
               return (
                 <Link
@@ -251,7 +243,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     active ? "bg-[#3B0764] text-white" : "text-[#3B0764]"
                   }`}
                 >
-                  <Icon className="h-5 w-5" />
                   {item.label}
                 </Link>
               );

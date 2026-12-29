@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Poppins } from "next/font/google";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
-import { PwaRegister } from "@/components/PwaRegister";
+import { PwaInstaller } from "@/components/PwaInstaller";
 import { SplashGate } from "@/components/SplashGate";
 import { SplashScreen } from "@/components/SplashScreen";
 import { AuthProvider } from "@/lib/auth-context";
@@ -25,6 +25,22 @@ export const metadata: Metadata = {
     title: "ParentEase",
     statusBarStyle: "black-translucent",
   },
+  other: {
+    "apple-mobile-web-app-capable": "yes",
+  },
+  icons: {
+    icon: [
+      { url: "/icons/icon-192x192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512x512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [
+      {
+        url: "/icons/apple-touch-icon.png",
+        sizes: "180x180",
+        type: "image/png",
+      },
+    ],
+  },
 };
 
 export const viewport: Viewport = {
@@ -41,7 +57,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className={`${poppins.className} min-h-full`}>
         <AuthProvider>
           <DataProvider>
-            <PwaRegister />
+            <PwaInstaller />
             <Suspense fallback={<SplashScreen />}>
               <SplashGate>
                 <AppShell>{children}</AppShell>

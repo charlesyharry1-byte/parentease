@@ -10,7 +10,7 @@ import { ParentEaseLogo } from "@/components/ParentEaseLogo";
 import { RequireRole } from "@/components/RequireRole";
 import { classBand, isSelfDismissEligible } from "@/lib/class-level";
 import { SCAN_ACTION_LABELS } from "@/lib/constants";
-import { custodyBanner, isOnSchoolBus, isSignedOffBus } from "@/lib/custody";
+import { custodyBanner, custodyChainTitle, isOnSchoolBus, isSignedOffBus } from "@/lib/custody";
 import { formatCoord, secondsAgo } from "@/lib/bus-gps";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/data-context";
@@ -566,11 +566,8 @@ async function buildTimeline(student: Student): Promise<TimelineItem[]> {
   const scanItems = scans.map((log: ScanLog) => ({
     id: `scan-${log.id}`,
     at: log.created_at,
-    title: SCAN_ACTION_LABELS[log.action],
-    detail:
-      log.action === "afternoon_pickup"
-        ? `Picked up by ${log.picked_up_by || "authorized person"}`
-        : log.picked_up_by || "School",
+    title: custodyChainTitle(log, student),
+    detail: SCAN_ACTION_LABELS[log.action],
     tone: "teal" as const,
   }));
   const careItems = cares.map((log: CareLog) => ({

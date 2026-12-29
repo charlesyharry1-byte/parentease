@@ -70,10 +70,15 @@ export const CUSTODY = {
   busMorning: "In Transit (School Bus)",
   gateHandover: "At School (Gate Handover)",
   checkedIn: "At School (Checked In)",
+  entrance: "At School — Entrance",
   inClass: "In Class / Crèche",
   busAfternoon: "In Transit (Afternoon Bus)",
   droppedHome: "Dropped Home",
 } as const;
+
+export function staffCustodyHolder(name: string, role: AppRole): string {
+  return `${name} · ${ROLE_LABELS[role]}`;
+}
 
 export function pickedUpStatus(name: string): string {
   return `Picked Up by ${name}`;
@@ -84,11 +89,12 @@ export const SCAN_ACTION_LABELS: Record<ScanAction, string> = {
   bus_boarding: "School Bus Boarding",
   afternoon_pickup: "Afternoon Pickup Release",
   morning_bus_pickup: "Morning Bus Pickup",
-  bus_gate_handover: "Bus to Gate Handover",
-  walkin_checkin: "Walk-In Gate Check-In",
-  class_received: "Received in Class / Crèche",
+  bus_gate_handover: "Bus-to-School Entrance Handover",
+  walkin_checkin: "Morning Gate Check-In",
+  entrance_handover: "Bus-to-School Entrance Handover",
+  class_received: "Checked into Class / Crèche",
   afternoon_bus_boarding: "Afternoon Bus Boarding",
-  home_dropoff: "Home Drop-Off Handover",
+  home_dropoff: "Home Drop-Off Sign-Out",
 };
 
 export type CarePreset = {

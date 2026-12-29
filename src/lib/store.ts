@@ -86,7 +86,7 @@ export async function transferCustody(input: {
   action: ScanAction;
   status: string;
   holder: string;
-}): Promise<{ student: Student; log: ScanLog }> {
+}): Promise<{ student: Student; log: ScanLog; gpsStopped?: boolean }> {
   return apiRequest("/api/custody", {
     method: "POST",
     body: JSON.stringify(input),

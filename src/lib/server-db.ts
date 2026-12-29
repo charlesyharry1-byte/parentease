@@ -1,7 +1,14 @@
 import "server-only";
 
-import { CUSTODY } from "./constants";
-import { deriveCustodyFromScans } from "./custody";
+import { CUSTODY, ROLE_LABELS, staffCustodyHolder } from "./constants";
+import {
+  canReceiveAtEntrance,
+  deriveCustodyFromScans,
+  isAtEntrance,
+  isInClass,
+  isOnAfternoonBus,
+  isOnMorningBus,
+} from "./custody";
 import { friendlyError } from "./errors";
 import {
   generateOtp,
@@ -31,8 +38,9 @@ import {
   type SchoolProfile,
 } from "./school-profile";
 import { getSupabaseServer } from "./supabaseServer";
-import { toDbRole, type SessionPayload } from "./auth-token";
+import { toAppRole, toDbRole, type SessionPayload } from "./auth-token";
 import type {
+  AppRole,
   BusTrip,
   CareLog,
   NewStaffInput,
@@ -409,6 +417,156 @@ export async function addScanLog(
   return mapScan(data as ScanRow);
 }
 
+function staffName(session: SessionPayload, fallback: string): string {
+  return session.fullName?.trim() || fallback;
+}
+
+function resolveCustodyTransfer(
+  session: SessionPayload,
+  student: Student,
+  input: {
+    action: ScanAction;
+    status: string;
+    holder: string;
+  },
+): { action: ScanAction; status: string; holder: string } {
+  const role = toAppRole(session.role);
+  const driverName = staffName(session, "School Bus Driver");
+  const entranceHolder = staffCustodyHolder(
+    staffName(session, role === "teacher" ? "Class Teacher" : "Gate Security"),
+    role === "admin" ? "admin" : role,
+  );
+  const teacherHolder = staffName(session, "Class Teacher");
+
+  const deny = (message: string): never => {
+    throw new Error(message);
+  };
+
+  switch (input.action) {
+    case "morning_bus_pickup":
+    case "bus_boarding": {
+      if (role !== "driver" && role !== "admin") {
+        deny("Only the bus driver can scan a student onto the morning bus.");
+      }
+      return {
+        action: "morning_bus_pickup",
+        status: CUSTODY.busMorning,
+        holder: driverName,
+      };
+    }
+    case "afternoon_bus_boarding": {
+      if (role !== "driver" && role !== "admin") {
+        deny("Only the bus driver can scan a student onto the afternoon bus.");
+      }
+      return {
+        action: input.action,
+        status: CUSTODY.busAfternoon,
+        holder: driverName,
+      };
+    }
+    case "home_dropoff": {
+      if (role !== "driver" && role !== "admin") {
+        deny("Only the bus driver can sign a student off at home.");
+      }
+      if (!isOnAfternoonBus(student.custody_status)) {
+        deny("Home drop-off is only available on the afternoon return trip.");
+      }
+      return {
+        action: input.action,
+        status: CUSTODY.droppedHome,
+        holder: driverName,
+      };
+    }
+    case "bus_gate_handover":
+    case "entrance_handover": {
+      if (role === "driver") {
+        deny(
+          "School entrance staff must scan this student off the bus. Drivers cannot clear the morning roster.",
+        );
+      }
+      if (role !== "gate" && role !== "teacher" && role !== "admin") {
+        deny("Only gate security or a teacher can receive students at the school entrance.");
+      }
+      if (!isOnMorningBus(student.custody_status) && input.action === "entrance_handover") {
+        deny("This student is not currently in transit on the school bus.");
+      }
+      return {
+        action: "entrance_handover",
+        status: CUSTODY.entrance,
+        holder: entranceHolder,
+      };
+    }
+    case "walkin_checkin":
+    case "morning_checkin": {
+      if (role !== "gate" && role !== "teacher" && role !== "admin") {
+        deny("Only gate security or a teacher can receive students at the school entrance.");
+      }
+      if (!canReceiveAtEntrance(student) && !isOnMorningBus(student.custody_status)) {
+        deny("This student has already been received at school.");
+      }
+      if (isOnMorningBus(student.custody_status)) {
+        return {
+          action: "entrance_handover",
+          status: CUSTODY.entrance,
+          holder: entranceHolder,
+        };
+      }
+      return {
+        action: "morning_checkin",
+        status: CUSTODY.entrance,
+        holder: entranceHolder,
+      };
+    }
+    case "class_received": {
+      if (role !== "teacher" && role !== "admin") {
+        deny("Only the class teacher can accept a student into class.");
+      }
+      if (!isAtEntrance(student.custody_status) && !isInClass(student.custody_status)) {
+        deny("Receive this student at the school entrance before class handover.");
+      }
+      return {
+        action: input.action,
+        status: CUSTODY.inClass,
+        holder: teacherHolder,
+      };
+    }
+    case "afternoon_pickup": {
+      if (role !== "gate" && role !== "teacher" && role !== "admin") {
+        deny("Only gate security can release a student for pickup.");
+      }
+      return {
+        action: input.action,
+        status: input.status,
+        holder: input.holder,
+      };
+    }
+    default:
+      return {
+        action: input.action,
+        status: input.status,
+        holder: input.holder || ROLE_LABELS[role as AppRole] || "School staff",
+      };
+  }
+}
+
+async function stopBusIfRouteEmpty(
+  session: SessionPayload,
+  routeName: string | null | undefined,
+): Promise<boolean> {
+  const route = routeName?.trim();
+  if (!route) return false;
+  const students = await listStudentsForSession(session);
+  const stillOnBoard = students.filter(
+    (student) =>
+      student.bus_route?.trim().toLowerCase() === route.toLowerCase() &&
+      (student.custody_status === CUSTODY.busMorning ||
+        student.custody_status === CUSTODY.busAfternoon),
+  );
+  if (stillOnBoard.length > 0) return false;
+  await stopBusTrip(session, route);
+  return true;
+}
+
 export async function transferCustody(
   session: SessionPayload,
   input: {
@@ -417,26 +575,35 @@ export async function transferCustody(
     status: string;
     holder: string;
   },
-): Promise<{ student: Student; log: ScanLog }> {
+): Promise<{ student: Student; log: ScanLog; gpsStopped: boolean }> {
+  const before = await getStudentForSession(session, input.student_id);
+  const resolved = resolveCustodyTransfer(session, before, input);
   const log = await addScanLog(session, {
     student_id: input.student_id,
-    action: input.action,
-    picked_up_by: input.holder,
+    action: resolved.action,
+    picked_up_by: resolved.holder,
   });
   const student = await updateStudentForSession(session, input.student_id, {
-    custody_status: input.status,
-    last_custody_holder: input.holder,
+    custody_status: resolved.status,
+    last_custody_holder: resolved.holder,
     last_custody_at: log.created_at,
     last_custody_time: log.created_at,
   });
+  const leftTheBus =
+    (isOnMorningBus(before.custody_status) && resolved.status === CUSTODY.entrance) ||
+    (isOnAfternoonBus(before.custody_status) && resolved.status === CUSTODY.droppedHome);
+  const gpsStopped = leftTheBus
+    ? await stopBusIfRouteEmpty(session, before.bus_route)
+    : false;
   return {
     student: {
       ...student,
-      custody_status: input.status,
-      last_custody_holder: input.holder,
+      custody_status: resolved.status,
+      last_custody_holder: resolved.holder,
       last_custody_at: log.created_at,
     },
     log,
+    gpsStopped,
   };
 }
 

@@ -5,10 +5,11 @@ import { useEffect, useRef, useState } from "react";
 type Props = {
   onScan: (code: string) => void;
   hint?: string;
+  scannerId?: string;
 };
 
-export function QrScanner({ onScan, hint }: Props) {
-  const regionId = "parentease-qr-reader";
+export function QrScanner({ onScan, hint, scannerId }: Props) {
+  const regionId = scannerId || "parentease-qr-reader";
   const started = useRef(false);
   const lastCode = useRef("");
   const onScanRef = useRef(onScan);
@@ -38,7 +39,7 @@ export function QrScanner({ onScan, hint }: Props) {
               onScanRef.current(decoded);
               window.setTimeout(() => {
                 lastCode.current = "";
-              }, 2500);
+              }, 1200);
             }
           },
           () => undefined,
@@ -69,7 +70,7 @@ export function QrScanner({ onScan, hint }: Props) {
           .catch(() => undefined);
       }
     };
-  }, [hint]);
+  }, [hint, regionId]);
 
   return (
     <div className="overflow-hidden rounded-2xl border border-teal-200 bg-teal-50 shadow-sm transition-all hover:shadow-md">

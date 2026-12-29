@@ -12,18 +12,25 @@ function messageHeader(kind: string): string[] {
   return [schoolName(), kind, ``];
 }
 
-export function morningCheckInMessage(student: Student, at: string): string {
+export function morningCheckInMessage(
+  student: Student,
+  at: string,
+  holder?: string,
+): string {
   return [
     ...messageHeader(`ParentEase Alert ✅`),
     `${student.full_name} has arrived safely at school.`,
     ``,
-    `📍 Main Gate`,
+    holder ? `👤 Received by: ${holder}` : null,
+    `📍 School Entrance`,
     `🕒 ${formatDateTime(at)}`,
-    `🏫 ${SCAN_ACTION_LABELS.walkin_checkin}`,
+    `🏫 ${SCAN_ACTION_LABELS.morning_checkin}`,
     `📚 ${student.section}`,
     ``,
     `— ${schoolName()}`,
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export function busBoardingMessage(
@@ -55,12 +62,12 @@ export function gateHandoverMessage(
 ): string {
   return [
     ...messageHeader(`ParentEase Alert ✅`),
-    `${student.full_name} has been handed over at the school gate.`,
+    `${student.full_name} has been received at the school entrance.`,
     ``,
-    `👤 From: ${holder}`,
-    `📍 Main Gate`,
+    `👤 Received by: ${holder}`,
+    `📍 School Entrance`,
     `🕒 ${formatDateTime(at)}`,
-    `🏫 At School (Gate Handover)`,
+    `🏫 At School — Entrance`,
     `📚 ${student.section}`,
     ``,
     `— ${schoolName()}`,
@@ -267,6 +274,7 @@ function logLines(logs: CareLog[], empty: string): string {
 
 function arrivalLine(student: Student, scans: ScanLog[]): string {
   const arrivalActions = [
+    "entrance_handover",
     "bus_gate_handover",
     "walkin_checkin",
     "morning_checkin",
@@ -467,16 +475,16 @@ export function scanMessage(
   log: Pick<ScanLog, "action" | "created_at" | "picked_up_by">,
 ): string {
   if (log.action === "morning_checkin" || log.action === "walkin_checkin") {
-    return morningCheckInMessage(student, log.created_at);
+    return morningCheckInMessage(student, log.created_at, log.picked_up_by || undefined);
   }
   if (log.action === "bus_boarding" || log.action === "morning_bus_pickup") {
     return busBoardingMessage(student, log.created_at, log.picked_up_by || undefined);
   }
-  if (log.action === "bus_gate_handover") {
+  if (log.action === "bus_gate_handover" || log.action === "entrance_handover") {
     return gateHandoverMessage(
       student,
       log.created_at,
-      log.picked_up_by || "School Bus Driver",
+      log.picked_up_by || "School Entrance Staff",
     );
   }
   if (log.action === "afternoon_bus_boarding") {

@@ -35,7 +35,7 @@ const ROLES: {
   {
     id: "gate",
     title: "Gate Security",
-    copy: "Walk-in check-in and pickup release",
+    copy: "Entrance receive and pickup release",
     icon: ShieldCheck,
   },
   {
@@ -47,7 +47,7 @@ const ROLES: {
   {
     id: "teacher",
     title: "Class Teacher",
-    copy: "Class logs and daily digests",
+    copy: "Entrance receive, class handover, and care logs",
     icon: GraduationCap,
   },
   {

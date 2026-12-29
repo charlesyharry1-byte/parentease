@@ -16,6 +16,28 @@ export function custodyTone(status: string): "teal" | "coral" | "plum" | "amber"
   return "amber";
 }
 
+export function isAtEntrance(status: string): boolean {
+  const value = status.toLowerCase();
+  return (
+    status === CUSTODY.entrance ||
+    status === CUSTODY.gateHandover ||
+    status === CUSTODY.checkedIn ||
+    value.includes("entrance") ||
+    value.includes("gate handover") ||
+    value.includes("checked in")
+  );
+}
+
+export function isInClass(status: string): boolean {
+  const value = status.toLowerCase();
+  return (
+    status === CUSTODY.inClass ||
+    value.includes("class") ||
+    value.includes("crèche") ||
+    value.includes("creche")
+  );
+}
+
 export function custodyBanner(student: Student, scans: ScanLog[]): string {
   const status = student.custody_status || CUSTODY.home;
   const holder = student.last_custody_holder;
@@ -27,12 +49,16 @@ export function custodyBanner(student: Student, scans: ScanLog[]): string {
   const latestHandover = [...scans]
     .reverse()
     .find((log) =>
-      ["bus_gate_handover", "walkin_checkin", "class_received", "morning_checkin"].includes(
-        log.action,
-      ),
+      [
+        "entrance_handover",
+        "bus_gate_handover",
+        "walkin_checkin",
+        "class_received",
+        "morning_checkin",
+      ].includes(log.action),
     );
 
-  if (status === CUSTODY.inClass || status.toLowerCase().includes("class")) {
+  if (isInClass(status)) {
     const from = latestHandover?.picked_up_by || holder || "school staff";
     const time = latestHandover ? formatTime(latestHandover.created_at) : at;
     const place = classBand(student.section) === "creche" ? "Crèche" : "class";
@@ -44,11 +70,7 @@ export function custodyBanner(student: Student, scans: ScanLog[]): string {
   if (status === CUSTODY.busMorning || status === CUSTODY.busAfternoon) {
     return `🚌 ${status}${holder ? ` · ${holder}` : ""}${at ? ` at ${at}` : ""}`;
   }
-  if (
-    status === CUSTODY.gateHandover ||
-    status === CUSTODY.checkedIn ||
-    status === CUSTODY.inClass
-  ) {
+  if (isAtEntrance(status) || status === CUSTODY.inClass) {
     return `✅ Safe at school — ${status}${holder ? ` · ${holder}` : ""}${at ? ` at ${at}` : ""}`;
   }
   if (status === CUSTODY.droppedHome) {
@@ -65,8 +87,72 @@ export function isOnSchoolBus(status: string): boolean {
   return status === CUSTODY.busMorning || status === CUSTODY.busAfternoon;
 }
 
+export function isOnMorningBus(status: string): boolean {
+  return status === CUSTODY.busMorning;
+}
+
+export function isOnAfternoonBus(status: string): boolean {
+  return status === CUSTODY.busAfternoon;
+}
+
 export function isSignedOffBus(status: string): boolean {
-  return status === CUSTODY.gateHandover || status === CUSTODY.droppedHome;
+  return (
+    isAtEntrance(status) ||
+    isInClass(status) ||
+    status === CUSTODY.droppedHome ||
+    status.startsWith("Picked Up by ")
+  );
+}
+
+export function canReceiveAtEntrance(student: Student): boolean {
+  const status = student.custody_status || CUSTODY.home;
+  if (isAtEntrance(status) || isInClass(status) || isOnAfternoonBus(status)) {
+    return false;
+  }
+  return (
+    status === CUSTODY.home ||
+    status === CUSTODY.busMorning ||
+    status === CUSTODY.droppedHome ||
+    status.startsWith("Picked Up by ")
+  );
+}
+
+export function entranceReceivePlan(student: Student): {
+  action: "entrance_handover" | "morning_checkin";
+  fromBus: boolean;
+} | null {
+  if (!canReceiveAtEntrance(student)) return null;
+  if (student.custody_status === CUSTODY.busMorning) {
+    return { action: "entrance_handover", fromBus: true };
+  }
+  return { action: "morning_checkin", fromBus: false };
+}
+
+export function custodyChainTitle(log: ScanLog, student?: Student | null): string {
+  const holder = log.picked_up_by || "School staff";
+  const route = student?.bus_route || "School Bus";
+  const place = student && classBand(student.section) === "creche" ? "Crèche" : "Class";
+  switch (log.action) {
+    case "morning_bus_pickup":
+    case "bus_boarding":
+      return `Boarded ${route} (${holder})`;
+    case "entrance_handover":
+    case "bus_gate_handover":
+      return `Received at School Entrance (${holder})`;
+    case "morning_checkin":
+    case "walkin_checkin":
+      return `Received at School Entrance (${holder})`;
+    case "class_received":
+      return `Checked into ${place} (${holder})`;
+    case "afternoon_bus_boarding":
+      return `Boarded afternoon ${route} (${holder})`;
+    case "home_dropoff":
+      return `Dropped home (${holder})`;
+    case "afternoon_pickup":
+      return `Picked up by ${holder}`;
+    default:
+      return holder;
+  }
 }
 
 export function deriveCustodyFromScans(scans: ScanLog[]): {
@@ -86,16 +172,12 @@ export function deriveCustodyFromScans(scans: ScanLog[]): {
         holder: latest.picked_up_by,
         at: latest.created_at,
       };
+    case "entrance_handover":
     case "bus_gate_handover":
-      return {
-        status: CUSTODY.gateHandover,
-        holder: latest.picked_up_by,
-        at: latest.created_at,
-      };
     case "walkin_checkin":
     case "morning_checkin":
       return {
-        status: CUSTODY.checkedIn,
+        status: CUSTODY.entrance,
         holder: latest.picked_up_by,
         at: latest.created_at,
       };

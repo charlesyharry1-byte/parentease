@@ -81,6 +81,7 @@ const SCAN_ACTIONS: ScanAction[] = [
   "morning_bus_pickup",
   "bus_gate_handover",
   "walkin_checkin",
+  "entrance_handover",
   "class_received",
   "afternoon_bus_boarding",
   "home_dropoff",

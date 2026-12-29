@@ -41,7 +41,13 @@ export function schoolDayStats(
   const checkedInIds = new Set(
     scanLogs
       .filter((log) =>
-        ["morning_checkin", "walkin_checkin", "bus_gate_handover", "class_received"].includes(
+        [
+          "morning_checkin",
+          "walkin_checkin",
+          "bus_gate_handover",
+          "entrance_handover",
+          "class_received",
+        ].includes(
           log.action,
         ),
       )

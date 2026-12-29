@@ -59,17 +59,20 @@ type DataContextValue = {
   toasts: ToastMessage[];
   refresh: (options?: { silent?: boolean }) => Promise<void>;
   updateSchoolProfile: (input: Partial<SchoolProfile>) => Promise<SchoolProfile>;
-  notify: (message: string, tone?: ToastTone) => void;
+  notify: (message: string, tone?: ToastTone, durationMs?: number) => void;
   dismissToast: (id: string) => void;
   createStudent: (input: NewStudentInput) => Promise<Student>;
   createStaff: (input: NewStaffInput) => Promise<StaffAccount>;
   removeStaff: (id: string) => Promise<void>;
-  recordCustody: (input: {
-    student_id: string;
-    action: ScanAction;
-    status: string;
-    holder: string;
-  }) => Promise<{ student: Student; log: ScanLog }>;
+  recordCustody: (
+    input: {
+      student_id: string;
+      action: ScanAction;
+      status: string;
+      holder: string;
+    },
+    options?: { silent?: boolean },
+  ) => Promise<{ student: Student; log: ScanLog; gpsStopped?: boolean }>;
   recordCare: (input: {
     student_id: string;
     category: CareLog["category"];
@@ -118,12 +121,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [whatsapp, setWhatsapp] = useState<WhatsAppPreviewPayload | null>(null);
   const asParent = session?.role === "parent";
 
-  const notify = useCallback((message: string, tone: ToastTone = "info") => {
+  const notify = useCallback((message: string, tone: ToastTone = "info", durationMs = 4200) => {
     const id = crypto.randomUUID();
     setToasts((prev) => [...prev, { id, message, tone }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((toast) => toast.id !== id));
-    }, 4200);
+    }, durationMs);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
@@ -170,7 +173,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!authReady) return;
-    void refresh();
+    const timer = window.setTimeout(() => {
+      void refresh();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [authReady, refresh]);
 
   useEffect(() => {
@@ -249,11 +255,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
           throw new Error(message);
         }
       },
-      recordCustody: async (input) => {
+      recordCustody: async (input, options) => {
         try {
           const result = await transferCustody(input);
-          await refresh();
-          notify("Custody updated in real time.", "success");
+          await refresh({ silent: true });
+          if (!options?.silent) {
+            notify("Custody updated in real time.", "success");
+          }
           return result;
         } catch (err) {
           const message = friendlyError(err);

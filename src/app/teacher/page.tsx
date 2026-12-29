@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckSquare, DoorOpen, GraduationCap, HeartPulse, Send, Square } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
+import { EntranceReceiveScanner } from "@/components/EntranceReceiveScanner";
 import { LoadingState } from "@/components/LoadingState";
 import { RequireRole } from "@/components/RequireRole";
 import {
@@ -23,7 +24,7 @@ import {
   SECONDARY_CONDUCT_PRESETS,
   pickedUpStatus,
 } from "@/lib/constants";
-import { isPickedUp } from "@/lib/custody";
+import { isAtEntrance, isInClass, isPickedUp } from "@/lib/custody";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/data-context";
 import { tapHaptic } from "@/lib/session";
@@ -51,7 +52,7 @@ export default function TeacherPage() {
 function isPresent(student: Student): boolean {
   if (isPickedUp(student.custody_status)) return false;
   if (student.custody_status === CUSTODY.home) return false;
-  return true;
+  return isInClass(student.custody_status) || isAtEntrance(student.custody_status);
 }
 
 function batchActionsFor(band: ClassBand) {
@@ -91,6 +92,10 @@ function TeacherModule() {
     () => classStudents.filter(isPresent),
     [classStudents],
   );
+  const entranceStudents = useMemo(
+    () => classStudents.filter((student) => isAtEntrance(student.custody_status)),
+    [classStudents],
+  );
   const selectedStudents = useMemo(
     () => classStudents.filter((student) => selectedIds.includes(student.id)),
     [classStudents, selectedIds],
@@ -100,6 +105,10 @@ function TeacherModule() {
   useEffect(() => {
     if (!ready) return;
     void refresh({ silent: true });
+    const timer = window.setInterval(() => {
+      void refresh({ silent: true });
+    }, 4000);
+    return () => window.clearInterval(timer);
   }, [ready, refresh]);
 
   const todayCount = (studentId: string) =>
@@ -135,19 +144,48 @@ function TeacherModule() {
     setSelectedIds(presentStudents.map((student) => student.id));
   }
 
-  async function receiveInClass(student: Student) {
-    if (
-      student.custody_status === CUSTODY.inClass ||
-      student.custody_status.toLowerCase().includes("picked up")
-    ) {
+  async function receiveInClass(student: Student, options?: { quiet?: boolean }) {
+    if (isInClass(student.custody_status) || isPickedUp(student.custody_status)) {
       return;
     }
-    await recordCustody({
-      student_id: student.id,
-      action: "class_received",
-      status: CUSTODY.inClass,
-      holder: session?.name || "Class Teacher",
-    });
+    if (!isAtEntrance(student.custody_status)) {
+      notify(
+        `${student.full_name} must be received at the school entrance before class handover.`,
+        "error",
+      );
+      throw new Error("Entrance receive required");
+    }
+    await recordCustody(
+      {
+        student_id: student.id,
+        action: "class_received",
+        status: CUSTODY.inClass,
+        holder: session?.name || "Class Teacher",
+      },
+      { silent: true },
+    );
+    if (!options?.quiet) {
+      notify(`${student.full_name} is now in class.`, "success", 2000);
+    }
+  }
+
+  async function acceptAllIntoClass() {
+    if (entranceStudents.length === 0) return;
+    tapHaptic();
+    setBusy(true);
+    try {
+      for (const student of entranceStudents) {
+        await receiveInClass(student, { quiet: true });
+      }
+      notify(
+        `${entranceStudents.length} student${entranceStudents.length === 1 ? "" : "s"} accepted into class.`,
+        "success",
+      );
+    } catch {
+      // Toast is shown by the data layer.
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function logCare(
@@ -343,9 +381,28 @@ function TeacherModule() {
         </p>
         <h1 className="mt-1 text-2xl font-extrabold">Live class desk</h1>
         <p className="mt-1 text-sm text-white/80">
-          Filter by class level, tap a student, and send the matching WhatsApp digest.
+          Receive morning arrivals, accept them into class, then log care and send digests.
         </p>
       </section>
+
+      <EntranceReceiveScanner scannerId="teacher-entrance-qr" students={students} />
+
+      {entranceStudents.length > 0 ? (
+        <section className="space-y-3 rounded-[1.5rem] bg-amber-50 p-4 shadow-sm">
+          <p className="text-base font-extrabold text-amber-950">
+            {entranceStudents.length} Student{entranceStudents.length === 1 ? "" : "s"} Arrived
+            at Entrance — Ready for Class Handover
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void acceptAllIntoClass()}
+            className="tap w-full rounded-2xl bg-[#0D9488] text-sm font-bold text-white disabled:opacity-60"
+          >
+            Accept All into Class
+          </button>
+        </section>
+      ) : null}
 
       <section className="rounded-[1.5rem] bg-white p-2 shadow-sm">
         <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
@@ -447,12 +504,20 @@ function TeacherModule() {
                     type="button"
                     onClick={() => {
                       tapHaptic();
+                      if (!isInClass(student.custody_status)) {
+                        notify(
+                          isAtEntrance(student.custody_status)
+                            ? `Tap In Class to accept ${student.full_name} before logging care.`
+                            : `${student.full_name} must be received at the school entrance first.`,
+                          "info",
+                        );
+                        return;
+                      }
                       setActive(student);
                       setNote("");
                       setHomeworkNote("");
                       setTemperature("");
                       setUrgent(false);
-                      void receiveInClass(student);
                     }}
                     className="tap min-w-0 flex-1 text-left"
                   >
@@ -470,6 +535,19 @@ function TeacherModule() {
                     </p>
                   </button>
                 </div>
+                {isAtEntrance(student.custody_status) ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      tapHaptic();
+                      void receiveInClass(student);
+                    }}
+                    className="tap mt-3 w-full rounded-2xl bg-[#3B0764] text-sm font-bold text-white disabled:opacity-60"
+                  >
+                    In Class
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   disabled={busy}

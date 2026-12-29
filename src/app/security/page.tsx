@@ -2,12 +2,12 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { DoorOpen, ShieldCheck } from "lucide-react";
+import { DoorOpen } from "lucide-react";
+import { EntranceReceiveScanner } from "@/components/EntranceReceiveScanner";
 import { LoadingState } from "@/components/LoadingState";
 import { RequireRole } from "@/components/RequireRole";
 import { canSelfDismissAtGate } from "@/lib/class-level";
-import { CUSTODY, pickedUpStatus } from "@/lib/constants";
-import { useAuth } from "@/lib/auth-context";
+import { pickedUpStatus } from "@/lib/constants";
 import { useData } from "@/lib/data-context";
 import { todayISODate } from "@/lib/format";
 import { tapHaptic } from "@/lib/session";
@@ -18,11 +18,7 @@ import {
   verifyPickupOtp,
 } from "@/lib/store";
 import type { PickupPerson, Student } from "@/lib/types";
-import {
-  morningCheckInMessage,
-  pickupReleaseMessage,
-  selfDismissalMessage,
-} from "@/lib/whatsapp";
+import { pickupReleaseMessage, selfDismissalMessage } from "@/lib/whatsapp";
 
 const QrScanner = dynamic(
   () => import("@/components/QrScanner").then((mod) => mod.QrScanner),
@@ -38,8 +34,8 @@ export default function SecurityPage() {
 }
 
 function SecurityModule() {
-  const { session } = useAuth();
   const { ready, students, recordCustody, showWhatsApp, notify, refresh } = useData();
+  const [mode, setMode] = useState<"entrance" | "pickup">("entrance");
   const [selectedId, setSelectedId] = useState("");
   const [pickupOpen, setPickupOpen] = useState(false);
   const [otp, setOtp] = useState("");
@@ -59,6 +55,10 @@ function SecurityModule() {
   useEffect(() => {
     if (!ready) return;
     void refresh({ silent: true });
+    const timer = window.setInterval(() => {
+      void refresh({ silent: true });
+    }, 4000);
+    return () => window.clearInterval(timer);
   }, [ready, refresh]);
 
   const onScan = useCallback(
@@ -81,29 +81,6 @@ function SecurityModule() {
     },
     [students, notify],
   );
-
-  async function walkIn(current: Student) {
-    tapHaptic();
-    setBusy(true);
-    try {
-      const result = await recordCustody({
-        student_id: current.id,
-        action: "walkin_checkin",
-        status: CUSTODY.checkedIn,
-        holder: session?.name || "Gate Security",
-      });
-      showWhatsApp({
-        toName: current.parent_name,
-        toPhone: current.parent_whatsapp,
-        title: "Walk-In Check-In",
-        message: morningCheckInMessage(current, result.log.created_at),
-      });
-    } catch {
-      // Toast is shown by the data layer.
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function releasePickup(
     current: Student,
@@ -191,14 +168,47 @@ function SecurityModule() {
         <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">
           Gate Security
         </p>
-        <h1 className="mt-1 text-2xl font-extrabold">Scan, check in, release</h1>
+        <h1 className="mt-1 text-2xl font-extrabold">Scan, receive, release</h1>
         <p className="mt-1 text-sm text-white/80">
-          Scan a student badge or a parent pickup assistant QR pass.
+          Receive morning arrivals at the school entrance, then verify afternoon pickup.
         </p>
       </section>
 
+      <section className="rounded-[1.5rem] bg-white p-2 shadow-sm">
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              tapHaptic();
+              setMode("entrance");
+            }}
+            className={`tap rounded-2xl px-3 text-sm font-bold ${
+              mode === "entrance" ? "bg-[#0D9488] text-white" : "bg-[#F5F3FF] text-[#3B0764]"
+            }`}
+          >
+            Receive Students at School Entrance
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              tapHaptic();
+              setMode("pickup");
+            }}
+            className={`tap rounded-2xl px-3 text-sm font-bold ${
+              mode === "pickup" ? "bg-[#3B0764] text-white" : "bg-[#F5F3FF] text-[#3B0764]"
+            }`}
+          >
+            Afternoon Pickup
+          </button>
+        </div>
+      </section>
+
+      {mode === "entrance" ? (
+        <EntranceReceiveScanner scannerId="security-entrance-qr" students={students} />
+      ) : (
       <div className="grid gap-4 lg:grid-cols-2">
       <QrScanner
+        scannerId="security-pickup-qr"
         onScan={onScan}
         hint="Scan a student badge or pickup assistant pass"
       />
@@ -246,15 +256,6 @@ function SecurityModule() {
           <button
             type="button"
             disabled={busy}
-            onClick={() => void walkIn(student)}
-            className="tap flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0D9488] text-base font-bold text-white disabled:opacity-60"
-          >
-            <ShieldCheck className="h-5 w-5" />
-            Walk-In Arrival · At School (Checked In)
-          </button>
-          <button
-            type="button"
-            disabled={busy}
             onClick={() => {
               setPickupError(null);
               setPickupOpen(true);
@@ -268,6 +269,7 @@ function SecurityModule() {
       ) : null}
       </div>
       </div>
+      )}
 
       {pickupOpen && student ? (
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-[#3B0764]/60 p-3">

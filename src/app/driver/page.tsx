@@ -2,12 +2,17 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bus, Home, MapPinned, School } from "lucide-react";
+import { Bus, Home, MapPinned } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
 import { RequireRole } from "@/components/RequireRole";
 import { CUSTODY } from "@/lib/constants";
-import { custodyTone, isOnSchoolBus } from "@/lib/custody";
+import {
+  custodyTone,
+  isOnAfternoonBus,
+  isOnMorningBus,
+  isOnSchoolBus,
+} from "@/lib/custody";
 import { useAuth } from "@/lib/auth-context";
 import { formatCoord } from "@/lib/bus-gps";
 import { useData } from "@/lib/data-context";
@@ -18,7 +23,6 @@ import { useDriverGps } from "@/lib/use-driver-gps";
 import {
   afternoonBusMessage,
   busBoardingMessage,
-  gateHandoverMessage,
   homeDropOffMessage,
 } from "@/lib/whatsapp";
 
@@ -26,6 +30,8 @@ const QrScanner = dynamic(
   () => import("@/components/QrScanner").then((mod) => mod.QrScanner),
   { ssr: false },
 );
+
+type RouteMode = "morning" | "afternoon";
 
 export default function DriverPage() {
   return (
@@ -40,10 +46,15 @@ function DriverModule() {
   const { ready, students, recordCustody, showWhatsApp, notify, refresh } = useData();
   const [selectedId, setSelectedId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<RouteMode>("morning");
 
   useEffect(() => {
     if (!ready) return;
     void refresh({ silent: true });
+    const timer = window.setInterval(() => {
+      void refresh({ silent: true });
+    }, 4000);
+    return () => window.clearInterval(timer);
   }, [ready, refresh]);
 
   const routeStudents = useMemo(() => {
@@ -57,7 +68,17 @@ function DriverModule() {
   }, [students, session]);
 
   const selected = routeStudents.find((student) => student.id === selectedId) || null;
-  const onBoardCount = routeStudents.filter((student) =>
+  const onBoardStudents = useMemo(
+    () =>
+      routeStudents.filter((student) =>
+        mode === "morning"
+          ? isOnMorningBus(student.custody_status)
+          : isOnAfternoonBus(student.custody_status),
+      ),
+    [mode, routeStudents],
+  );
+  const onBoardCount = onBoardStudents.length;
+  const gpsOnBoardCount = routeStudents.filter((student) =>
     isOnSchoolBus(student.custody_status),
   ).length;
   const routeName =
@@ -74,7 +95,7 @@ function DriverModule() {
   const { tracking, simulating, endedBanner, fix, simulateAbujaRoute } = useDriverGps({
     routeName,
     driverName: session?.name || "School Bus Driver",
-    onBoardCount,
+    onBoardCount: gpsOnBoardCount,
     notify,
   });
 
@@ -133,6 +154,45 @@ function DriverModule() {
         </p>
       </section>
 
+      <section className="rounded-[1.5rem] bg-white p-2 shadow-sm">
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              tapHaptic();
+              setMode("morning");
+            }}
+            className={`tap rounded-2xl px-3 text-sm font-bold ${
+              mode === "morning" ? "bg-[#3B0764] text-white" : "bg-[#F5F3FF] text-[#3B0764]"
+            }`}
+          >
+            Morning Route
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              tapHaptic();
+              setMode("afternoon");
+            }}
+            className={`tap rounded-2xl px-3 text-sm font-bold ${
+              mode === "afternoon"
+                ? "bg-[#3B0764] text-white"
+                : "bg-[#F5F3FF] text-[#3B0764]"
+            }`}
+          >
+            Afternoon Return Trip
+          </button>
+        </div>
+      </section>
+
+      {mode === "morning" ? (
+        <section className="rounded-[1.5rem] bg-amber-50 p-4 text-sm font-semibold text-amber-950 shadow-sm">
+          Active Bus Roster: School Entrance Staff (Security or Teacher) must scan
+          each student&apos;s QR badge upon arrival at school to transfer custody and
+          clear them from your bus.
+        </section>
+      ) : null}
+
       {endedBanner ? (
         <section className="rounded-[1.5rem] bg-emerald-600 p-4 text-white shadow-sm">
           <p className="text-sm font-extrabold">
@@ -183,9 +243,45 @@ function DriverModule() {
         ) : null}
       </section>
 
+      <section className="rounded-[1.5rem] bg-white p-4 shadow-sm">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
+          Live roster
+        </p>
+        <h2 className="mt-1 text-2xl font-extrabold">
+          Students Currently On Board: {onBoardCount}
+        </h2>
+        <p className="mt-1 text-sm text-muted">
+          This list refreshes every 4 seconds as entrance staff scan children off the bus.
+        </p>
+        {onBoardStudents.length === 0 ? (
+          <p className="mt-3 rounded-2xl bg-teal-50 px-3 py-3 text-sm text-teal-950">
+            No students are currently on board.
+          </p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {onBoardStudents.map((student) => (
+              <li
+                key={student.id}
+                className="rounded-2xl bg-[#F8F5FF] px-3 py-2 text-sm font-semibold"
+              >
+                {student.full_name} · {student.custody_status}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       <div className="grid gap-4 lg:grid-cols-2">
       <div className="space-y-4">
-      <QrScanner onScan={onScan} hint="Scan a student badge onto the bus" />
+      <QrScanner
+        scannerId="driver-qr-reader"
+        onScan={onScan}
+        hint={
+          mode === "morning"
+            ? "Scan a student badge onto the bus"
+            : "Scan a student badge for the afternoon trip"
+        }
+      />
 
       {routeStudents.length === 0 ? (
         <EmptyState
@@ -240,69 +336,58 @@ function DriverModule() {
           <p className="text-sm text-muted">
             Holder: {selected.last_custody_holder || "Not yet handed over"}
           </p>
-          <ActionButton
-            disabled={busy}
-            tone="bg-[#0D9488]"
-            icon={Bus}
-            label="Scan onto Bus (Morning Pickup)"
-            onClick={() =>
-              void runAction(
-                selected,
-                "morning_bus_pickup",
-                CUSTODY.busMorning,
-                "Morning Bus Pickup",
-                (at) => busBoardingMessage(selected, at, session?.name),
-              )
-            }
-          />
-          <ActionButton
-            disabled={busy}
-            tone="bg-[#3B0764]"
-            icon={School}
-            label="Handover at School Gate (Drop-Off)"
-            onClick={() =>
-              void runAction(
-                selected,
-                "bus_gate_handover",
-                CUSTODY.gateHandover,
-                "Gate Handover",
-                (at) =>
-                  gateHandoverMessage(selected, at, session?.name || "School Bus Driver"),
-              )
-            }
-          />
-          <ActionButton
-            disabled={busy}
-            tone="bg-[#F97316]"
-            icon={Bus}
-            label="Afternoon Bus Boarding"
-            onClick={() =>
-              void runAction(
-                selected,
-                "afternoon_bus_boarding",
-                CUSTODY.busAfternoon,
-                "Afternoon Bus Boarding",
-                (at) =>
-                  afternoonBusMessage(selected, at, session?.name || "School Bus Driver"),
-              )
-            }
-          />
-          <ActionButton
-            disabled={busy}
-            tone="bg-emerald-600"
-            icon={Home}
-            label="Home Drop-Off Handover"
-            onClick={() =>
-              void runAction(
-                selected,
-                "home_dropoff",
-                CUSTODY.droppedHome,
-                "Home Drop-Off",
-                (at) =>
-                  homeDropOffMessage(selected, at, session?.name || "School Bus Driver"),
-              )
-            }
-          />
+          {mode === "morning" ? (
+            <ActionButton
+              disabled={busy}
+              tone="bg-[#0D9488]"
+              icon={Bus}
+              label="Scan onto Bus (Morning Pickup)"
+              onClick={() =>
+                void runAction(
+                  selected,
+                  "morning_bus_pickup",
+                  CUSTODY.busMorning,
+                  "Morning Bus Pickup",
+                  (at) => busBoardingMessage(selected, at, session?.name),
+                )
+              }
+            />
+          ) : (
+            <>
+              <ActionButton
+                disabled={busy}
+                tone="bg-[#F97316]"
+                icon={Bus}
+                label="Afternoon Bus Boarding"
+                onClick={() =>
+                  void runAction(
+                    selected,
+                    "afternoon_bus_boarding",
+                    CUSTODY.busAfternoon,
+                    "Afternoon Bus Boarding",
+                    (at) =>
+                      afternoonBusMessage(selected, at, session?.name || "School Bus Driver"),
+                  )
+                }
+              />
+              <ActionButton
+                disabled={busy}
+                tone="bg-emerald-600"
+                icon={Home}
+                label="Home Drop-Off Sign-Out"
+                onClick={() =>
+                  void runAction(
+                    selected,
+                    "home_dropoff",
+                    CUSTODY.droppedHome,
+                    "Home Drop-Off",
+                    (at) =>
+                      homeDropOffMessage(selected, at, session?.name || "School Bus Driver"),
+                  )
+                }
+              />
+            </>
+          )}
         </section>
       ) : (
         <section className="hidden rounded-[1.5rem] bg-white p-6 text-sm text-muted shadow-sm lg:block">

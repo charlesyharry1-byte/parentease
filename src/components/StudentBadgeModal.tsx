@@ -58,7 +58,7 @@ function BadgeCard({ student }: { student: Student }) {
   return (
     <div className="mx-auto w-full max-w-sm rounded-2xl border border-slate-200/70 bg-white p-5 text-center shadow-md">
       <div className="flex flex-col items-center justify-center">
-        <ParentEaseLogo variant="dark" className="h-14 md:h-16" />
+        <ParentEaseLogo variant="dark" className="h-10 md:h-12" />
       </div>
       <p className="mt-3 text-xs font-semibold uppercase tracking-[0.18em] text-coral">
         School Safety & Care

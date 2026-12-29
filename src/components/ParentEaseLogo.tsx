@@ -26,7 +26,7 @@ export function ParentEaseLogo({
       width={1880}
       height={compact ? 234 : 409}
       className={`w-auto max-w-full object-contain ${
-        className ?? (compact ? "h-7 md:h-8" : "h-14 md:h-16")
+        className ?? (compact ? "h-6 md:h-7" : "h-10 md:h-12")
       }`}
       preload
     />

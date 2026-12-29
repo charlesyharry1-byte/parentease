@@ -808,12 +808,15 @@ export async function loadSchoolProfile(): Promise<SchoolProfile> {
       throw new Error(friendlyError(error));
     }
     if (!data) return local;
-    return writeSchoolProfile(
-      normalizeSchoolProfile({
-        school_name: String(data.school_name ?? local.school_name),
-        neighborhood: String(data.neighborhood ?? local.neighborhood),
-      }),
-    );
+    const storedName = String(data.school_name ?? local.school_name);
+    const next = normalizeSchoolProfile({
+      school_name: storedName,
+      neighborhood: String(data.neighborhood ?? local.neighborhood),
+    });
+    if (storedName.trim() !== next.school_name) {
+      return saveSchoolProfile(next);
+    }
+    return writeSchoolProfile(next);
   } catch {
     return local.school_name ? local : { ...DEFAULT_SCHOOL_PROFILE };
   }

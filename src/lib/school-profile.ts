@@ -3,9 +3,14 @@ export type SchoolProfile = {
   neighborhood: string;
 };
 
-export const DEFAULT_SCHOOL_NAME = "ParentEase Partner School";
+export const DEFAULT_SCHOOL_NAME = "Fortland International Academy, Abuja";
 export const DEFAULT_SCHOOL_NEIGHBORHOOD = "";
 export const SCHOOL_PROFILE_KEY = "parentease.schoolProfile";
+
+const LEGACY_SCHOOL_NAMES = new Set([
+  "parentease partner school",
+  "school portal",
+]);
 
 export const DEFAULT_SCHOOL_PROFILE: SchoolProfile = {
   school_name: DEFAULT_SCHOOL_NAME,
@@ -14,9 +19,14 @@ export const DEFAULT_SCHOOL_PROFILE: SchoolProfile = {
 
 let cachedProfile: SchoolProfile = { ...DEFAULT_SCHOOL_PROFILE };
 
+function isLegacySchoolName(value: string): boolean {
+  return LEGACY_SCHOOL_NAMES.has(value.trim().toLowerCase());
+}
+
 function cleanName(value: string | null | undefined): string {
   const trimmed = String(value ?? "").trim();
-  return trimmed || DEFAULT_SCHOOL_NAME;
+  if (!trimmed || isLegacySchoolName(trimmed)) return DEFAULT_SCHOOL_NAME;
+  return trimmed;
 }
 
 function cleanNeighborhood(value: string | null | undefined): string {
@@ -60,7 +70,11 @@ export function readSchoolProfile(): SchoolProfile {
       cachedProfile = { ...DEFAULT_SCHOOL_PROFILE };
       return cachedProfile;
     }
-    cachedProfile = normalizeSchoolProfile(JSON.parse(raw) as Partial<SchoolProfile>);
+    const parsed = JSON.parse(raw) as Partial<SchoolProfile>;
+    cachedProfile = normalizeSchoolProfile(parsed);
+    if (String(parsed.school_name ?? "").trim() !== cachedProfile.school_name) {
+      window.localStorage.setItem(SCHOOL_PROFILE_KEY, JSON.stringify(cachedProfile));
+    }
     return cachedProfile;
   } catch {
     cachedProfile = { ...DEFAULT_SCHOOL_PROFILE };

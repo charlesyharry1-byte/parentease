@@ -228,11 +228,11 @@ function ParentModule() {
             <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">
               Parent Assurance
             </p>
-            <p className="truncate text-sm font-semibold text-white">
+            <p className="text-sm font-semibold leading-5 text-white">
               {schoolProfile.school_name}
             </p>
             {schoolProfile.neighborhood ? (
-              <p className="truncate text-xs text-white/75">{schoolProfile.neighborhood}</p>
+              <p className="text-xs leading-4 text-white/75">{schoolProfile.neighborhood}</p>
             ) : null}
           </div>
         </div>

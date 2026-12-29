@@ -469,7 +469,7 @@ function SchoolProfileForm({
           value={name}
           onChange={(e) => setName(e.target.value)}
           className="field"
-          placeholder="ParentEase Partner School"
+          placeholder="Fortland International Academy, Abuja"
         />
       </label>
       <label className="block space-y-1">

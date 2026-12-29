@@ -80,14 +80,19 @@ create table if not exists public.staff_accounts (
 
 create table if not exists public.school_profile (
   id text primary key default 'default',
-  school_name text not null default 'ParentEase Partner School',
+  school_name text not null default 'Fortland International Academy, Abuja',
   neighborhood text not null default '',
   updated_at timestamptz not null default now()
 );
 
 insert into public.school_profile (id, school_name, neighborhood)
-values ('default', 'ParentEase Partner School', '')
+values ('default', 'Fortland International Academy, Abuja', '')
 on conflict (id) do nothing;
+
+update public.school_profile
+set school_name = 'Fortland International Academy, Abuja',
+    updated_at = now()
+where lower(trim(school_name)) in ('parentease partner school', 'school portal');
 
 create unique index if not exists staff_accounts_email_idx
   on public.staff_accounts (lower(email))

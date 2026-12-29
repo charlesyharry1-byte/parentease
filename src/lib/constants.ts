@@ -1,7 +1,13 @@
+import { DEFAULT_SCHOOL_NAME } from "./school-profile";
 import type { AppRole, CareCategory, ScanAction, StaffRole } from "./types";
 
+const envSchoolName = String(process.env.NEXT_PUBLIC_SCHOOL_NAME ?? "").trim();
+const legacyEnvSchoolName = ["parentease partner school", "school portal"].includes(
+  envSchoolName.toLowerCase(),
+);
+
 export const SCHOOL_NAME =
-  process.env.NEXT_PUBLIC_SCHOOL_NAME || "ParentEase Partner School";
+  envSchoolName && !legacyEnvSchoolName ? envSchoolName : DEFAULT_SCHOOL_NAME;
 
 export const SESSION_KEY = "parentease.session";
 export const PARENT_OTP_KEY = "parentease.parentOtp";

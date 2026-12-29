@@ -85,7 +85,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {ROLE_LABELS[session.role]}
           </p>
           <p className="mt-1 truncate text-sm font-semibold">{session.name}</p>
-          <p className="mt-1 truncate text-xs text-[#6EE7B7]">
+          <p className="mt-1 text-xs leading-4 text-[#6EE7B7]">
             {schoolDisplayLine(schoolProfile)}
           </p>
           <nav className="mt-8 flex flex-1 flex-col gap-1">
@@ -143,12 +143,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/75">
                 {ROLE_LABELS[session.role]} · {session.name}
               </p>
-              <p className="truncate text-xs font-semibold text-[#6EE7B7]">
+              <p className="text-xs font-semibold leading-4 text-[#6EE7B7]">
                 {schoolDisplayLine(schoolProfile)}
               </p>
             </div>
           ) : (
-            <p className="mt-2 truncate text-xs font-semibold text-[#6EE7B7]">
+            <p className="mt-2 text-xs font-semibold leading-4 text-[#6EE7B7]">
               {schoolDisplayLine(schoolProfile)}
             </p>
           )}

@@ -8,10 +8,13 @@ function schoolName(): string {
   return getSchoolName();
 }
 
+function messageHeader(kind: string): string[] {
+  return [schoolName(), kind, ``];
+}
+
 export function morningCheckInMessage(student: Student, at: string): string {
   return [
-    `ParentEase Alert ✅`,
-    ``,
+    ...messageHeader(`ParentEase Alert ✅`),
     `${student.full_name} has arrived safely at school.`,
     ``,
     `📍 Main Gate`,
@@ -30,8 +33,7 @@ export function busBoardingMessage(
 ): string {
   const route = student.bus_route || "School Bus";
   return [
-    `ParentEase Alert 🚌`,
-    ``,
+    ...messageHeader(`ParentEase Alert 🚌`),
     `${student.full_name} has boarded the school bus.`,
     ``,
     `📍 ${route}`,
@@ -52,8 +54,7 @@ export function gateHandoverMessage(
   holder: string,
 ): string {
   return [
-    `ParentEase Alert ✅`,
-    ``,
+    ...messageHeader(`ParentEase Alert ✅`),
     `${student.full_name} has been handed over at the school gate.`,
     ``,
     `👤 From: ${holder}`,
@@ -72,8 +73,7 @@ export function afternoonBusMessage(
   driverName: string,
 ): string {
   return [
-    `ParentEase Alert 🚌`,
-    ``,
+    ...messageHeader(`ParentEase Alert 🚌`),
     `${student.full_name} has boarded the afternoon school bus.`,
     ``,
     `👤 Driver: ${driverName}`,
@@ -90,8 +90,7 @@ export function homeDropOffMessage(
   driverName: string,
 ): string {
   return [
-    `ParentEase Alert 🏠`,
-    ``,
+    ...messageHeader(`ParentEase Alert 🏠`),
     `${student.full_name} has been dropped off at home.`,
     ``,
     `👤 Driver: ${driverName}`,
@@ -107,8 +106,7 @@ export function pickupReleaseMessage(
   pickedUpBy: string,
 ): string {
   return [
-    `ParentEase Alert 🚸`,
-    ``,
+    ...messageHeader(`ParentEase Alert 🚸`),
     `${student.full_name} has been released for pickup.`,
     ``,
     `👤 Picked up by: ${pickedUpBy}`,
@@ -124,8 +122,7 @@ export function pickupReleaseMessage(
 
 export function selfDismissalMessage(student: Student, at: string): string {
   return [
-    `ParentEase Alert 🚸`,
-    ``,
+    ...messageHeader(`ParentEase Alert 🚸`),
     `${student.full_name} left school at closing time on approved self-dismissal.`,
     ``,
     `📍 Main Gate`,
@@ -146,8 +143,7 @@ export function exeatAlertMessage(
   note?: string | null,
 ): string {
   return [
-    `ParentEase Mid-Day Exeat Pass`,
-    ``,
+    ...messageHeader(`ParentEase Mid-Day Exeat Pass`),
     `${student.full_name} (${student.section}) was issued an approved early departure.`,
     ``,
     `👤 Issued by: ${issuedBy}`,
@@ -165,8 +161,7 @@ export function exeatAlertMessage(
 
 export function pickupPassMessage(student: Student, pass: PickupPass): string {
   return [
-    `ParentEase Pickup Assistant Pass`,
-    ``,
+    ...messageHeader(`ParentEase Pickup Assistant Pass`),
     `${pass.name} (${pass.relationship}) is authorized to collect ${student.full_name} today.`,
     ``,
     `📱 Phone: ${pass.phone}`,
@@ -181,8 +176,7 @@ export function pickupPassMessage(student: Student, pass: PickupPass): string {
 
 export function feeReminderMessage(student: Student): string {
   return [
-    `ParentEase Fee Reminder`,
-    ``,
+    ...messageHeader(`ParentEase Fee Reminder`),
     `Dear ${student.parent_name},`,
     ``,
     `This is a friendly reminder from ${schoolName()}.`,
@@ -205,8 +199,7 @@ export function sickBayAlertMessage(
   at: string,
 ): string {
   return [
-    `ParentEase URGENT Sick-Bay Alert 🚨`,
-    ``,
+    ...messageHeader(`ParentEase URGENT Sick-Bay Alert 🚨`),
     `${student.full_name} (${student.section}) needs medical attention.`,
     ``,
     temperature != null ? `🌡️ Temperature: ${temperature.toFixed(1)}°C` : null,
@@ -227,8 +220,7 @@ export function careUpdateMessage(
   at: string,
 ): string {
   return [
-    `ParentEase Care Update`,
-    ``,
+    ...messageHeader(`ParentEase Care Update`),
     `${student.full_name} · ${student.section}`,
     `${action}`,
     `🕒 ${formatTime(at)}`,
@@ -339,8 +331,7 @@ function crecheDigestMessage(
   );
 
   return [
-    `ParentEase Daily Care Digest 🌙`,
-    ``,
+    ...messageHeader(`ParentEase Daily Care Digest 🌙`),
     `👶 ${student.full_name} · ${student.section}`,
     `Dear ${student.parent_name},`,
     ``,
@@ -408,10 +399,11 @@ function schoolDayDigestMessage(
   );
 
   return [
-    band === "secondary"
-      ? `ParentEase Daily Secondary Digest 🌙`
-      : `ParentEase Daily Primary Digest 🌙`,
-    ``,
+    ...messageHeader(
+      band === "secondary"
+        ? `ParentEase Daily Secondary Digest 🌙`
+        : `ParentEase Daily Primary Digest 🌙`,
+    ),
     `📚 ${student.full_name} · ${student.section}`,
     `Dear ${student.parent_name},`,
     ``,
@@ -462,8 +454,7 @@ export function endOfDayDigestMessage(
 
 export function parentLoginOtpMessage(otp: string): string {
   return [
-    `ParentEase Parent Login`,
-    ``,
+    ...messageHeader(`ParentEase Parent Login`),
     `Your one-time login code is ${otp}.`,
     `This code expires after you sign in.`,
     ``,

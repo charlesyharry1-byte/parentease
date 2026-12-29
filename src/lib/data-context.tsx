@@ -26,6 +26,7 @@ import {
   createPickupPass,
   deleteStaff,
   generatePickupOtp,
+  listAdminStudents,
   loadDesk,
   payFeeBalance,
   saveSchoolProfile,
@@ -143,7 +144,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
     try {
       setError(null);
       const desk = await loadDesk();
-      setStudents(applyDerivedCustody(desk.students, desk.scanLogs));
+      const roster =
+        session.role === "admin" ? await listAdminStudents() : desk.students;
+      setStudents(applyDerivedCustody(roster, desk.scanLogs));
       setScanLogs(desk.scanLogs);
       setCareLogs(desk.careLogs);
       setStaff(desk.staff);

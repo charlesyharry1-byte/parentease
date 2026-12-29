@@ -180,8 +180,13 @@ export async function addStudent(
   session: SessionPayload,
   input: NewStudentInput,
 ): Promise<Student> {
+  const schoolId = session.schoolId?.trim();
+  if (!schoolId) {
+    throw new Error("Cannot save a student without a school_id.");
+  }
+
   const payload: Record<string, unknown> = {
-    school_id: session.schoolId,
+    school_id: schoolId,
     full_name: input.full_name.trim(),
     class_section: input.section,
     bus_route: input.bus_route?.trim() || null,

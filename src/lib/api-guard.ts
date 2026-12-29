@@ -21,6 +21,7 @@ export function jsonError(error: unknown, fallback = "Request failed.") {
   if (error instanceof ApiError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }
+  console.error("[ParentEase API]", error);
   return NextResponse.json(
     { error: friendlyError(error) || fallback },
     { status: 500 },

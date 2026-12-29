@@ -56,8 +56,13 @@ export async function loadDesk(): Promise<{
   return apiRequest("/api/desk");
 }
 
+export async function listAdminStudents(): Promise<Student[]> {
+  const data = await apiRequest<{ students: Student[] }>("/api/admin/students");
+  return data.students;
+}
+
 export async function addStudent(input: NewStudentInput): Promise<Student> {
-  const data = await apiRequest<{ student: Student }>("/api/students", {
+  const data = await apiRequest<{ student: Student }>("/api/admin/students", {
     method: "POST",
     body: JSON.stringify(input),
   });
@@ -179,13 +184,13 @@ export async function setSelfDismiss(
     });
     return data.student;
   }
-  const data = await apiRequest<{ student: Student }>(
-    `/api/students/${studentId}/self-dismiss`,
-    {
-      method: "POST",
-      body: JSON.stringify({ can_self_dismiss: canSelfDismiss }),
-    },
-  );
+  const data = await apiRequest<{ student: Student }>("/api/admin/students", {
+    method: "PATCH",
+    body: JSON.stringify({
+      id: studentId,
+      can_self_dismiss: canSelfDismiss,
+    }),
+  });
   return data.student;
 }
 

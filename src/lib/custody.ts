@@ -1,3 +1,4 @@
+import { classBand } from "./class-level";
 import { CUSTODY, pickedUpStatus } from "./constants";
 import { formatTime } from "./format";
 import type { ScanLog, Student } from "./types";
@@ -34,7 +35,8 @@ export function custodyBanner(student: Student, scans: ScanLog[]): string {
   if (status === CUSTODY.inClass || status.toLowerCase().includes("class")) {
     const from = latestHandover?.picked_up_by || holder || "school staff";
     const time = latestHandover ? formatTime(latestHandover.created_at) : at;
-    return `✅ Safe in Crèche — Handed over from ${from}${time ? ` at ${time}` : ""}`;
+    const place = classBand(student.section) === "creche" ? "Crèche" : "class";
+    return `✅ Safe in ${place} — Handed over from ${from}${time ? ` at ${time}` : ""}`;
   }
   if (status.startsWith("Picked Up by ")) {
     return `✅ ${status}${at ? ` at ${at}` : ""}`;

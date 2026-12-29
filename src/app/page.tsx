@@ -46,8 +46,8 @@ const ROLES: {
   },
   {
     id: "teacher",
-    title: "Crèche & Class Teacher",
-    copy: "Care logs and daily digests",
+    title: "Class Teacher",
+    copy: "Class logs and daily digests",
     icon: GraduationCap,
   },
   {

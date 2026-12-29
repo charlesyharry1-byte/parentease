@@ -28,7 +28,7 @@ const NAV: Record<AppRole, { href: string; label: string; icon: typeof Bus }[]> 
   ],
   gate: [{ href: "/security", label: "Gate", icon: ScanLine }],
   driver: [{ href: "/driver", label: "Bus Route", icon: Bus }],
-  teacher: [{ href: "/teacher", label: "Care", icon: GraduationCap }],
+  teacher: [{ href: "/teacher", label: "Class", icon: GraduationCap }],
   parent: [{ href: "/parent", label: "My Child", icon: Users }],
 };
 

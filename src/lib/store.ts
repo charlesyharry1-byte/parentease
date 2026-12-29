@@ -40,6 +40,7 @@ type StudentRow = {
   last_custody_holder?: string | null;
   last_custody_at?: string | null;
   active_pickup_pass?: unknown;
+  can_self_dismiss?: boolean | null;
   created_at: string;
 };
 
@@ -187,11 +188,21 @@ function asCareCategory(value: string): CareCategory {
     value === "nap_hygiene" ||
     value === "mood_learning" ||
     value === "health" ||
+    value === "academics" ||
+    value === "attendance" ||
+    value === "conduct" ||
+    value === "welfare" ||
+    value === "exeat" ||
     value === "digest"
   ) {
     return value;
   }
   return "feeding";
+}
+
+function asBoolean(value: unknown): boolean {
+  if (value === true || value === "true" || value === "t" || value === 1) return true;
+  return false;
 }
 
 function mapStudent(row: StudentRow): Student {
@@ -211,6 +222,7 @@ function mapStudent(row: StudentRow): Student {
     last_custody_holder: row.last_custody_holder ?? null,
     last_custody_at: row.last_custody_at ?? null,
     active_pickup_pass: parsePickupPass(row.active_pickup_pass),
+    can_self_dismiss: asBoolean(row.can_self_dismiss),
     created_at: String(row.created_at),
   };
 }
@@ -339,6 +351,7 @@ export async function addStudent(input: NewStudentInput): Promise<Student> {
     last_custody_holder: "Parent / Home",
     last_custody_at: new Date().toISOString(),
     active_pickup_pass: null,
+    can_self_dismiss: false,
   };
 
   const supabase = getSupabase();
@@ -351,6 +364,7 @@ export async function addStudent(input: NewStudentInput): Promise<Student> {
   delete fallbackPayload.last_custody_holder;
   delete fallbackPayload.last_custody_at;
   delete fallbackPayload.active_pickup_pass;
+  delete fallbackPayload.can_self_dismiss;
   const fallback = await supabase
     .from("students")
     .insert(fallbackPayload)
@@ -379,7 +393,13 @@ export async function updateStudent(
   delete fallbackPatch.last_custody_holder;
   delete fallbackPatch.last_custody_at;
   delete fallbackPatch.active_pickup_pass;
+  delete fallbackPatch.can_self_dismiss;
   if (Object.keys(fallbackPatch).length === 0) {
+    if ("can_self_dismiss" in patch) {
+      throw new Error(
+        "Run schema.sql so students.can_self_dismiss exists, then try again.",
+      );
+    }
     return getStudent(id);
   }
   const fallback = await supabase
@@ -524,7 +544,13 @@ export async function listStudentCareLogs(studentId: string): Promise<CareLog[]>
   return logs.slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
-export async function addCareLog(input: {
+export async function addCareLog(input: CareLogInput): Promise<CareLog> {
+  const [log] = await addCareLogs([input]);
+  if (!log) throw new Error("Could not save the care update.");
+  return log;
+}
+
+export type CareLogInput = {
   student_id: string;
   category: CareLog["category"];
   action: string;
@@ -532,7 +558,9 @@ export async function addCareLog(input: {
   note?: string | null;
   urgent?: boolean;
   logged_by?: string | null;
-}): Promise<CareLog> {
+};
+
+function carePayload(input: CareLogInput) {
   const notes = [
     input.action,
     input.temperature != null ? `${input.temperature.toFixed(1)}°C` : null,
@@ -541,30 +569,30 @@ export async function addCareLog(input: {
     .filter(Boolean)
     .join(" · ");
 
-  const payload = {
+  return {
     student_id: input.student_id,
     category: input.category,
     status: input.urgent ? "urgent" : "logged",
     notes,
     logged_by: input.logged_by || "Class Teacher",
   };
+}
 
+export async function addCareLogs(inputs: CareLogInput[]): Promise<CareLog[]> {
+  if (inputs.length === 0) return [];
+  const payloads = inputs.map(carePayload);
   const supabase = getSupabase();
   const { data, error } = await supabase
     .from("care_logs")
-    .insert(payload)
-    .select("*, students(full_name)")
-    .single();
-  if (error) {
-    const fallback = await supabase
-      .from("care_logs")
-      .insert(payload)
-      .select("*")
-      .single();
-    if (fallback.error) raise(fallback.error);
-    return mapCare(fallback.data as CareRow);
+    .insert(payloads)
+    .select("*, students(full_name)");
+  if (!error) {
+    return ((data ?? []) as CareRow[]).map(mapCare);
   }
-  return mapCare(data as CareRow);
+
+  const fallback = await supabase.from("care_logs").insert(payloads).select("*");
+  if (fallback.error) raise(fallback.error);
+  return ((fallback.data ?? []) as CareRow[]).map(mapCare);
 }
 
 export async function generatePickupOtp(studentId: string): Promise<string> {
@@ -632,6 +660,13 @@ export function pickupPassQrValue(studentId: string, token: string): string {
 
 export async function payFeeBalance(studentId: string): Promise<Student> {
   return updateStudent(studentId, { fee_balance: 0 });
+}
+
+export async function setSelfDismiss(
+  studentId: string,
+  canSelfDismiss: boolean,
+): Promise<Student> {
+  return updateStudent(studentId, { can_self_dismiss: canSelfDismiss });
 }
 
 export function findStudentByQr(

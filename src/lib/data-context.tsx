@@ -11,6 +11,7 @@ import {
 } from "react";
 import {
   addCareLog,
+  addCareLogs,
   addStaff,
   addStudent,
   applyDerivedCustody,
@@ -23,6 +24,7 @@ import {
   listTodayCareLogs,
   listTodayScanLogs,
   payFeeBalance,
+  setSelfDismiss,
   transferCustody,
 } from "./store";
 import { friendlyError, getSupabase } from "./supabase";
@@ -70,12 +72,24 @@ type DataContextValue = {
     urgent?: boolean;
     logged_by?: string | null;
   }) => Promise<CareLog>;
+  recordCareBatch: (
+    inputs: {
+      student_id: string;
+      category: CareLog["category"];
+      action: string;
+      temperature?: number | null;
+      note?: string | null;
+      urgent?: boolean;
+      logged_by?: string | null;
+    }[],
+  ) => Promise<CareLog[]>;
   issueOtp: (studentId: string) => Promise<string>;
   issuePickupPass: (
     studentId: string,
     input: { name: string; phone: string; relationship: string },
   ) => Promise<PickupPass>;
   settleFees: (studentId: string) => Promise<Student>;
+  updateSelfDismiss: (studentId: string, canSelfDismiss: boolean) => Promise<Student>;
   whatsapp: WhatsAppPreviewPayload | null;
   showWhatsApp: (payload: WhatsAppPreviewPayload) => void;
   hideWhatsApp: () => void;
@@ -257,6 +271,23 @@ export function DataProvider({ children }: { children: ReactNode }) {
           throw new Error(message);
         }
       },
+      recordCareBatch: async (inputs) => {
+        try {
+          const logs = await addCareLogs(inputs);
+          await refresh();
+          notify(
+            logs.length === 1
+              ? "Care update saved."
+              : `${logs.length} care updates saved.`,
+            "success",
+          );
+          return logs;
+        } catch (err) {
+          const message = friendlyError(err);
+          notify(message, "error");
+          throw new Error(message);
+        }
+      },
       issueOtp: async (studentId) => {
         try {
           const otp = await generatePickupOtp(studentId);
@@ -286,6 +317,23 @@ export function DataProvider({ children }: { children: ReactNode }) {
           const student = await payFeeBalance(studentId);
           await refresh();
           notify("Fee payment recorded. Balance is now cleared.", "success");
+          return student;
+        } catch (err) {
+          const message = friendlyError(err);
+          notify(message, "error");
+          throw new Error(message);
+        }
+      },
+      updateSelfDismiss: async (studentId, canSelfDismiss) => {
+        try {
+          const student = await setSelfDismiss(studentId, canSelfDismiss);
+          await refresh();
+          notify(
+            canSelfDismiss
+              ? "Unescorted gate exit is now allowed at closing time."
+              : "Unescorted gate exit is now turned off.",
+            "success",
+          );
           return student;
         } catch (err) {
           const message = friendlyError(err);

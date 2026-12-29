@@ -18,7 +18,7 @@ export const ROLE_LABELS: Record<AppRole, string> = {
   admin: "School Admin",
   gate: "Gate Security",
   driver: "Bus Driver",
-  teacher: "Crèche Teacher",
+  teacher: "Class Teacher",
   parent: "Parent",
 };
 
@@ -26,7 +26,7 @@ export const STAFF_ROLES: { role: StaffRole; label: string }[] = [
   { role: "admin", label: "School Admin / Proprietor" },
   { role: "gate", label: "Gate Security" },
   { role: "driver", label: "School Bus Driver" },
-  { role: "teacher", label: "Crèche & Class Teacher" },
+  { role: "teacher", label: "Class Teacher" },
 ];
 
 export const DEMO_STAFF = [
@@ -53,10 +53,10 @@ export const DEMO_STAFF = [
   },
   {
     role: "teacher" as const,
-    label: "Crèche",
+    label: "Teacher",
     email: "creche@parentease.ng",
     pin: "4444",
-    name: "Creche Teacher",
+    name: "Class Teacher",
   },
 ];
 
@@ -86,27 +86,82 @@ export const SCAN_ACTION_LABELS: Record<ScanAction, string> = {
   home_dropoff: "Home Drop-Off Handover",
 };
 
-export const CARE_PRESETS: Record<
-  CareCategory,
-  { label: string; action: string }[]
+export type CarePreset = {
+  emoji: string;
+  label: string;
+  action: string;
+  category: CareCategory;
+};
+
+export const CARE_EMOJI_PRESETS: Record<
+  "feeding" | "sleep" | "hygiene" | "mood",
+  CarePreset[]
 > = {
   feeding: [
-    { label: "Breakfast", action: "Breakfast eaten" },
-    { label: "Lunch", action: "Lunch eaten" },
-    { label: "Water Intake", action: "Water intake logged" },
-    { label: "Low Appetite", action: "Low appetite" },
+    { emoji: "🍼", label: "Milk/Bottle", action: "🍼 Milk/Bottle", category: "feeding" },
+    { emoji: "🍲", label: "Full Meal", action: "🍲 Full Meal", category: "feeding" },
+    { emoji: "🥄", label: "Half Meal", action: "🥄 Half Meal", category: "feeding" },
+    { emoji: "🚫", label: "Low Appetite", action: "🚫 Low Appetite", category: "feeding" },
   ],
-  nap_hygiene: [
-    { label: "Wet Diaper", action: "Wet diaper changed" },
-    { label: "Soiled Diaper", action: "Soiled diaper changed" },
-    { label: "Potty Check", action: "Potty check" },
-    { label: "Cream Applied", action: "Barrier cream applied" },
+  sleep: [
+    { emoji: "😴", label: "Nap Started", action: "😴 Nap Started", category: "nap_hygiene" },
+    { emoji: "☀️", label: "Woke Up", action: "☀️ Woke Up", category: "nap_hygiene" },
   ],
-  mood_learning: [
-    { label: "Happy / Playful", action: "Happy and playful" },
-    { label: "Fussy", action: "Fussy / unsettled" },
-    { label: "Needs Extra Rest", action: "Needs extra rest" },
+  hygiene: [
+    { emoji: "🧷", label: "Wet Diaper", action: "🧷 Wet Diaper", category: "nap_hygiene" },
+    { emoji: "💩", label: "Soiled Diaper", action: "💩 Soiled Diaper", category: "nap_hygiene" },
+    { emoji: "🚽", label: "Potty Success", action: "🚽 Potty Success", category: "nap_hygiene" },
   ],
-  health: [],
-  digest: [],
+  mood: [
+    { emoji: "😊", label: "Happy & Playful", action: "😊 Happy & Playful", category: "mood_learning" },
+    { emoji: "😢", label: "Fussy", action: "😢 Fussy", category: "mood_learning" },
+    { emoji: "🌡️", label: "Temp Check", action: "🌡️ Temp Check", category: "health" },
+  ],
 };
+
+export const BATCH_CARE_ACTIONS: {
+  id: string;
+  label: string;
+  action: string;
+  category: CareCategory;
+}[] = [
+  { id: "lunch", label: "All Ate Lunch", action: "🍲 Full Meal · Lunch", category: "feeding" },
+  { id: "nap", label: "All Started Nap", action: "😴 Nap Started", category: "nap_hygiene" },
+  { id: "wake", label: "All Woke Up", action: "☀️ Woke Up", category: "nap_hygiene" },
+];
+
+export const PRIMARY_ACADEMIC_PRESETS: CarePreset[] = [
+  { emoji: "📚", label: "Classwork Completed", action: "📚 Classwork Completed", category: "academics" },
+  { emoji: "📝", label: "Homework Assigned", action: "📝 Homework Assigned", category: "academics" },
+  { emoji: "⚠️", label: "Missed Homework", action: "⚠️ Missed Homework", category: "academics" },
+  { emoji: "⭐", label: "Great Participation", action: "⭐ Great Participation", category: "academics" },
+];
+
+export const PRIMARY_WELLNESS_PRESETS: CarePreset[] = [
+  { emoji: "🍱", label: "Ate Lunch", action: "🍱 Ate Lunch", category: "welfare" },
+  { emoji: "🏥", label: "Visited Sick-Bay", action: "🏥 Visited Sick-Bay", category: "health" },
+  { emoji: "😊", label: "Good Conduct", action: "😊 Good Conduct", category: "conduct" },
+];
+
+export const SECONDARY_ATTENDANCE_PRESETS: CarePreset[] = [
+  { emoji: "✅", label: "Present in Class", action: "✅ Present in Class", category: "attendance" },
+  { emoji: "⏰", label: "Late to Class", action: "⏰ Late to Class", category: "attendance" },
+  { emoji: "📝", label: "Assignment Submitted", action: "📝 Assignment Submitted", category: "academics" },
+  { emoji: "❌", label: "Missing Assignment", action: "❌ Missing Assignment", category: "academics" },
+  { emoji: "📊", label: "Continuous Assessment / Test Today", action: "📊 Continuous Assessment / Test Today", category: "academics" },
+];
+
+export const SECONDARY_CONDUCT_PRESETS: CarePreset[] = [
+  { emoji: "🏆", label: "Merit / Good Conduct", action: "🏆 Merit / Good Conduct", category: "conduct" },
+  { emoji: "⚠️", label: "Disciplinary Note", action: "⚠️ Disciplinary Note", category: "conduct" },
+  { emoji: "🏥", label: "Sick-Bay / Clinic Visit", action: "🏥 Sick-Bay / Clinic Visit", category: "health" },
+];
+
+export const PRIMARY_BATCH_ACTIONS: typeof BATCH_CARE_ACTIONS = [
+  { id: "classwork", label: "All Completed Classwork", action: "📚 Classwork Completed", category: "academics" },
+  { id: "lunch", label: "All Ate Lunch", action: "🍱 Ate Lunch", category: "welfare" },
+];
+
+export const SECONDARY_BATCH_ACTIONS: typeof BATCH_CARE_ACTIONS = [
+  { id: "present", label: "All Present in Class", action: "✅ Present in Class", category: "attendance" },
+];

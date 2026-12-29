@@ -5,6 +5,7 @@ import { useCallback, useMemo, useState } from "react";
 import { DoorOpen, ShieldCheck } from "lucide-react";
 import { LoadingState } from "@/components/LoadingState";
 import { RequireRole } from "@/components/RequireRole";
+import { canSelfDismissAtGate } from "@/lib/class-level";
 import { CUSTODY, pickedUpStatus } from "@/lib/constants";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/data-context";
@@ -17,7 +18,11 @@ import {
   verifyPickupOtp,
 } from "@/lib/store";
 import type { PickupPerson, Student } from "@/lib/types";
-import { morningCheckInMessage, pickupReleaseMessage } from "@/lib/whatsapp";
+import {
+  morningCheckInMessage,
+  pickupReleaseMessage,
+  selfDismissalMessage,
+} from "@/lib/whatsapp";
 
 const QrScanner = dynamic(
   () => import("@/components/QrScanner").then((mod) => mod.QrScanner),
@@ -95,14 +100,20 @@ function SecurityModule() {
     }
   }
 
-  async function releasePickup(current: Student, pickedUpBy: string) {
+  async function releasePickup(
+    current: Student,
+    pickedUpBy: string,
+    options?: { selfDismiss?: boolean },
+  ) {
     tapHaptic();
     setBusy(true);
     try {
       const result = await recordCustody({
         student_id: current.id,
         action: "afternoon_pickup",
-        status: pickedUpStatus(pickedUpBy),
+        status: options?.selfDismiss
+          ? pickedUpStatus("Self-Dismissal")
+          : pickedUpStatus(pickedUpBy),
         holder: pickedUpBy,
       });
       setPickupOpen(false);
@@ -112,8 +123,10 @@ function SecurityModule() {
       showWhatsApp({
         toName: current.parent_name,
         toPhone: current.parent_whatsapp,
-        title: "Pickup Release",
-        message: pickupReleaseMessage(current, result.log.created_at, pickedUpBy),
+        title: options?.selfDismiss ? "Self-Dismissal Release" : "Pickup Release",
+        message: options?.selfDismiss
+          ? selfDismissalMessage(current, result.log.created_at)
+          : pickupReleaseMessage(current, result.log.created_at, pickedUpBy),
       });
     } catch {
       // Toast is shown by the data layer.
@@ -213,6 +226,15 @@ function SecurityModule() {
             <p className="text-sm text-muted">
               Holder: {student.last_custody_holder || "Unknown"}
             </p>
+            {canSelfDismissAtGate(student) ? (
+              <p className="mt-2 inline-flex rounded-full bg-emerald-500 px-3 py-1 text-xs font-bold text-white">
+                Approved for Self-Dismissal
+              </p>
+            ) : student.section === "Secondary" || student.section === "Upper Primary" ? (
+              <p className="mt-2 text-xs font-semibold text-muted">
+                Closing-time exit still needs a guardian or parent OTP.
+              </p>
+            ) : null}
           </div>
           <button
             type="button"
@@ -242,6 +264,27 @@ function SecurityModule() {
         <div className="fixed inset-0 z-40 flex items-end justify-center bg-[#3B0764]/60 p-3">
           <div className="w-full max-w-md space-y-3 rounded-[1.5rem] bg-white p-4 shadow-md">
             <h3 className="text-lg font-bold">Confirm pickup person</h3>
+            {canSelfDismissAtGate(student) && !pendingPass ? (
+              <div className="space-y-2 rounded-2xl bg-emerald-50 p-3">
+                <p className="inline-flex rounded-full bg-emerald-500 px-3 py-1 text-xs font-bold text-white">
+                  Approved for Self-Dismissal
+                </p>
+                <p className="text-sm text-emerald-950">
+                  Parent permission is on. Release this student in one tap and
+                  WhatsApp the parent.
+                </p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void releasePickup(student, "Self-Dismissal", { selfDismiss: true })
+                  }
+                  className="tap w-full rounded-2xl bg-emerald-600 font-semibold text-white disabled:opacity-60"
+                >
+                  Release for self-dismissal
+                </button>
+              </div>
+            ) : null}
             {pendingPass ? (
               <div className="rounded-2xl bg-teal-50 p-3 text-sm text-teal-950">
                 Pickup pass scanned for {pendingPass.student.full_name}. Enter the

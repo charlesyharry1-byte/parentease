@@ -6,6 +6,7 @@ import { QrCode, Share2, Wallet } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
 import { RequireRole } from "@/components/RequireRole";
+import { classBand, isSelfDismissEligible } from "@/lib/class-level";
 import { SCAN_ACTION_LABELS } from "@/lib/constants";
 import { custodyBanner } from "@/lib/custody";
 import { useAuth } from "@/lib/auth-context";
@@ -29,6 +30,71 @@ type TimelineItem = {
   tone: "teal" | "coral" | "amber";
 };
 
+function careTimelineTitle(log: CareLog): string {
+  if (log.urgent) return "🚨 Sick-Bay Alert";
+  if (log.category === "digest") return "🌙 Daily Care Digest";
+  if (log.category === "feeding") return "🍼 Feeding";
+  if (log.action.toLowerCase().includes("nap") || log.action.includes("😴") || log.action.includes("☀️")) {
+    return "😴 Sleep";
+  }
+  if (
+    log.action.toLowerCase().includes("diaper") ||
+    log.action.toLowerCase().includes("potty") ||
+    log.action.includes("🧷") ||
+    log.action.includes("💩") ||
+    log.action.includes("🚽")
+  ) {
+    return "🧷 Hygiene";
+  }
+  if (log.category === "health") return "🌡️ Health";
+  if (log.category === "mood_learning") return "😊 Mood";
+  if (log.category === "academics") return "📚 Academics";
+  if (log.category === "attendance") return "✅ Attendance";
+  if (log.category === "conduct") return "😊 Conduct";
+  if (log.category === "welfare") return "🍱 Welfare";
+  if (log.category === "exeat") return "🚪 Mid-Day Exeat";
+  return "Care Update";
+}
+
+function careSnapshot(student: Student, logs: CareLog[]) {
+  const care = logs.filter((log) => log.category !== "digest");
+  const band = classBand(student.section);
+  if (band === "creche") {
+    const feeding = care.filter((log) => log.category === "feeding").length;
+    const naps = care.filter(
+      (log) =>
+        log.action.toLowerCase().includes("nap") ||
+        log.action.includes("😴") ||
+        log.action.includes("☀️"),
+    ).length;
+    const hygiene = care.filter(
+      (log) =>
+        log.action.toLowerCase().includes("diaper") ||
+        log.action.toLowerCase().includes("potty"),
+    ).length;
+    return [
+      { emoji: "🍼", label: `${feeding} feeds` },
+      { emoji: "😴", label: `${naps} nap logs` },
+      { emoji: "🧷", label: `${hygiene} hygiene` },
+    ];
+  }
+  const academics = care.filter(
+    (log) => log.category === "academics" || log.category === "attendance",
+  ).length;
+  const conduct = care.filter((log) => log.category === "conduct").length;
+  const welfare = care.filter(
+    (log) =>
+      log.category === "welfare" ||
+      log.category === "health" ||
+      log.category === "exeat",
+  ).length;
+  return [
+    { emoji: "📚", label: `${academics} academics` },
+    { emoji: "😊", label: `${conduct} conduct` },
+    { emoji: "🏥", label: `${welfare} welfare` },
+  ];
+}
+
 export default function ParentPage() {
   return (
     <RequireRole roles={["parent"]}>
@@ -39,8 +105,17 @@ export default function ParentPage() {
 
 function ParentModule() {
   const { session } = useAuth();
-  const { ready, students, scanLogs, careLogs, issuePickupPass, settleFees, notify, showWhatsApp } =
-    useData();
+  const {
+    ready,
+    students,
+    scanLogs,
+    careLogs,
+    issuePickupPass,
+    settleFees,
+    updateSelfDismiss,
+    notify,
+    showWhatsApp,
+  } = useData();
   const [children, setChildren] = useState<Student[]>([]);
   const [timelines, setTimelines] = useState<Record<string, TimelineItem[]>>({});
   const [passByStudent, setPassByStudent] = useState<Record<string, PickupPass>>({});
@@ -49,6 +124,7 @@ function ParentModule() {
   const [relationship, setRelationship] = useState("Nanny");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
+  const [dismissId, setDismissId] = useState<string | null>(null);
 
   const phone = session?.phone || session?.id || "";
 
@@ -121,6 +197,18 @@ function ParentModule() {
     }
   }
 
+  async function onToggleSelfDismiss(student: Student) {
+    tapHaptic();
+    setDismissId(student.id);
+    try {
+      await updateSelfDismiss(student.id, !student.can_self_dismiss);
+    } catch {
+      // Toast is shown by the data layer.
+    } finally {
+      setDismissId(null);
+    }
+  }
+
   if (!ready) return <LoadingState label="Opening the live parent portal…" />;
 
   return (
@@ -147,6 +235,8 @@ function ParentModule() {
         const paid = student.term_fee - student.fee_balance;
         const timeline = timelines[student.id] || [];
         const studentScans = scanLogs.filter((log) => log.student_id === student.id);
+        const studentCare = careLogs.filter((log) => log.student_id === student.id);
+        const snapshot = careSnapshot(student, studentCare);
         const pass = passByStudent[student.id] || student.active_pickup_pass;
         return (
           <article key={student.id} className="space-y-4">
@@ -163,6 +253,69 @@ function ParentModule() {
                 {student.last_custody_at ? ` · ${formatTime(student.last_custody_at)}` : ""}
               </p>
             </section>
+
+            <section className="rounded-[1.5rem] bg-white p-4 shadow-sm">
+              <h3 className="mb-2 font-bold">Live Care Digest & Timeline</h3>
+              <div className="mb-3 grid grid-cols-3 gap-2">
+                {snapshot.map((item) => (
+                  <div key={item.label} className="rounded-2xl bg-orange-50 px-2 py-2 text-center">
+                    <p className="text-lg">{item.emoji}</p>
+                    <p className="text-xs font-semibold">{item.label}</p>
+                  </div>
+                ))}
+              </div>
+              {timeline.length === 0 ? (
+                <p className="rounded-2xl bg-teal-50 px-3 py-3 text-sm text-teal-900">
+                  No bus, gate, or care updates yet today.
+                </p>
+              ) : (
+                <ol className="space-y-2">
+                  {timeline.map((item) => (
+                    <li
+                      key={item.id}
+                      className={`rounded-2xl px-3 py-2 ${
+                        item.tone === "coral"
+                          ? "bg-rose-50"
+                          : item.tone === "amber"
+                            ? "bg-orange-50"
+                            : "bg-teal-50"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-semibold">{item.title}</p>
+                        <span className="text-xs text-muted">{formatTime(item.at)}</span>
+                      </div>
+                      <p className="mt-1 text-sm">{item.detail}</p>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+
+            {isSelfDismissEligible(student.section) ? (
+              <section className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm">
+                <h3 className="font-bold">Allow Unescorted Gate Exit at Closing Time</h3>
+                <p className="text-sm text-muted">
+                  Upper Primary and Secondary students can leave the gate alone at
+                  closing time when this is on. Younger children still need an
+                  authorized pickup person or OTP.
+                </p>
+                <button
+                  type="button"
+                  disabled={dismissId === student.id}
+                  onClick={() => void onToggleSelfDismiss(student)}
+                  className={`tap w-full rounded-2xl font-semibold text-white disabled:opacity-60 ${
+                    student.can_self_dismiss ? "bg-[#0D9488]" : "bg-[#3B0764]"
+                  }`}
+                >
+                  {dismissId === student.id
+                    ? "Saving…"
+                    : student.can_self_dismiss
+                      ? "Self-dismissal allowed · tap to turn off"
+                      : "Turn on unescorted gate exit"}
+                </button>
+              </section>
+            ) : null}
 
             <section className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm">
               <h3 className="font-bold">Create Pickup Assistant QR Pass</h3>
@@ -229,36 +382,6 @@ function ParentModule() {
               ) : null}
             </section>
 
-            <section className="rounded-[1.5rem] bg-white p-4 shadow-sm">
-              <h3 className="mb-2 font-bold">Live Care Digest & Timeline</h3>
-              {timeline.length === 0 ? (
-                <p className="rounded-2xl bg-teal-50 px-3 py-3 text-sm text-teal-900">
-                  No bus, gate, or care updates yet today.
-                </p>
-              ) : (
-                <ol className="space-y-2">
-                  {timeline.map((item) => (
-                    <li
-                      key={item.id}
-                      className={`rounded-2xl px-3 py-2 ${
-                        item.tone === "coral"
-                          ? "bg-rose-50"
-                          : item.tone === "amber"
-                            ? "bg-orange-50"
-                            : "bg-teal-50"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="font-semibold">{item.title}</p>
-                        <span className="text-xs text-muted">{formatTime(item.at)}</span>
-                      </div>
-                      <p className="mt-1 text-sm">{item.detail}</p>
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </section>
-
             <section
               className={`rounded-[1.5rem] p-4 ${
                 student.fee_balance > 0 ? "bg-rose-50" : "bg-teal-50"
@@ -311,11 +434,7 @@ async function buildTimeline(student: Student): Promise<TimelineItem[]> {
   const careItems = cares.map((log: CareLog) => ({
     id: `care-${log.id}`,
     at: log.created_at,
-    title: log.urgent
-      ? "Sick-Bay Alert"
-      : log.category === "digest"
-        ? "Daily Care Digest"
-        : "Care Update",
+    title: careTimelineTitle(log),
     detail: log.action,
     tone: log.urgent ? ("coral" as const) : ("amber" as const),
   }));

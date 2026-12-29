@@ -11,8 +11,10 @@ export type Section = (typeof SECTIONS)[number];
 export const CARE_SECTIONS: Section[] = [
   "Crèche",
   "Nursery 1-2",
-  "Lower Primary 1-3",
 ];
+
+export const CLASS_BANDS = ["creche", "primary", "secondary"] as const;
+export type ClassBand = (typeof CLASS_BANDS)[number];
 
 export type StaffRole = "admin" | "gate" | "driver" | "teacher";
 export type AppRole = StaffRole | "parent";
@@ -49,6 +51,7 @@ export type Student = {
   last_custody_holder: string | null;
   last_custody_at: string | null;
   active_pickup_pass: PickupPass | null;
+  can_self_dismiss: boolean;
   created_at: string;
 };
 
@@ -80,6 +83,11 @@ export type CareCategory =
   | "nap_hygiene"
   | "mood_learning"
   | "health"
+  | "academics"
+  | "attendance"
+  | "conduct"
+  | "welfare"
+  | "exeat"
   | "digest";
 
 export type CareLog = {
@@ -141,6 +149,7 @@ export type WhatsAppPreviewPayload = {
   toPhone: string;
   message: string;
   title?: string;
+  remaining?: WhatsAppPreviewPayload[];
 };
 
 export type ToastTone = "success" | "error" | "info";

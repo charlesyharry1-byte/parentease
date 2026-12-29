@@ -1,14 +1,17 @@
 "use client";
 
-import { MessageCircle, X } from "lucide-react";
+import { MessageCircle, Send, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { formatTime } from "@/lib/format";
+import { whatsappLaunchUrl } from "@/lib/whatsapp";
 
 export function WhatsAppPreview() {
-  const { whatsapp, hideWhatsApp } = useData();
+  const { whatsapp, hideWhatsApp, showWhatsApp } = useData();
   if (!whatsapp) return null;
 
   const stamp = formatTime(new Date().toISOString());
+  const remaining = whatsapp.remaining ?? [];
+  const launchUrl = whatsappLaunchUrl(whatsapp.toPhone, whatsapp.message);
 
   return (
     <div className="no-print fixed inset-0 z-50 flex items-end justify-center bg-navy/60 p-3 sm:items-center">
@@ -35,9 +38,10 @@ export function WhatsAppPreview() {
           </button>
         </div>
 
-        <div className="space-y-3 px-4 py-5">
+        <div className="max-h-[58vh] space-y-3 overflow-y-auto px-4 py-5">
           <p className="text-center text-[11px] font-medium uppercase tracking-wide text-[#5c6b66]">
             Instant WhatsApp preview
+            {remaining.length > 0 ? ` · ${remaining.length} more in class` : ""}
           </p>
           <div className="ml-auto max-w-[92%] rounded-2xl rounded-tr-sm bg-[#dcf8c6] px-3 py-2 shadow">
             <pre className="whitespace-pre-wrap font-sans text-[13.5px] leading-5 text-[#111b21]">
@@ -49,7 +53,28 @@ export function WhatsAppPreview() {
           </div>
         </div>
 
-        <div className="border-t border-black/5 bg-white px-4 py-3">
+        <div className="space-y-2 border-t border-black/5 bg-white px-4 py-3">
+          <a
+            href={launchUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="tap flex w-full items-center justify-center gap-2 rounded-2xl bg-[#25D366] text-base font-semibold text-white"
+          >
+            <Send className="h-4 w-4" />
+            Open in WhatsApp
+          </a>
+          {remaining.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                const [next, ...rest] = remaining;
+                showWhatsApp({ ...next, remaining: rest });
+              }}
+              className="tap h-14 w-full rounded-2xl bg-[#075e54] text-base font-semibold text-white"
+            >
+              Next parent digest
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={hideWhatsApp}

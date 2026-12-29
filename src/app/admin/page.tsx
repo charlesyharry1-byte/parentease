@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
 import { RequireRole } from "@/components/RequireRole";
 import { StudentBadgeModal } from "@/components/StudentBadgeModal";
+import { isSelfDismissEligible } from "@/lib/class-level";
 import { STAFF_ROLES } from "@/lib/constants";
 import { custodyTone } from "@/lib/custody";
 import { useData } from "@/lib/data-context";
@@ -45,6 +46,7 @@ function AdminModule() {
     createStudent,
     createStaff,
     removeStaff,
+    updateSelfDismiss,
     showWhatsApp,
   } = useData();
   const [badgeStudent, setBadgeStudent] = useState<Student | null>(null);
@@ -64,6 +66,7 @@ function AdminModule() {
   const [staffPin, setStaffPin] = useState("");
   const [staffRole, setStaffRole] = useState<StaffRole>("driver");
   const [staffRoute, setStaffRoute] = useState("Bus A");
+  const [dismissId, setDismissId] = useState<string | null>(null);
 
   const outstanding = students.filter((student) => student.fee_balance > 0);
   const stats = useMemo(
@@ -184,6 +187,26 @@ function AdminModule() {
               <p className="mt-2 text-sm">
                 Fees {formatNaira(student.fee_balance)} remaining
               </p>
+              {isSelfDismissEligible(student.section) ? (
+                <button
+                  type="button"
+                  disabled={dismissId === student.id}
+                  onClick={() => {
+                    tapHaptic();
+                    setDismissId(student.id);
+                    void updateSelfDismiss(student.id, !student.can_self_dismiss).finally(
+                      () => setDismissId(null),
+                    );
+                  }}
+                  className={`tap mt-3 w-full rounded-2xl font-semibold text-white disabled:opacity-60 ${
+                    student.can_self_dismiss ? "bg-[#0D9488]" : "bg-[#3B0764]"
+                  }`}
+                >
+                  {student.can_self_dismiss
+                    ? "Unescorted gate exit allowed"
+                    : "Allow Unescorted Gate Exit at Closing Time"}
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => setBadgeStudent(student)}

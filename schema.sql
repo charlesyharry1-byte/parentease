@@ -19,6 +19,7 @@ create table if not exists public.students (
   last_custody_holder text,
   last_custody_at timestamptz,
   active_pickup_pass jsonb,
+  can_self_dismiss boolean not null default false,
   created_at timestamptz not null default now()
 );
 
@@ -26,6 +27,8 @@ alter table public.students add column if not exists custody_status text not nul
 alter table public.students add column if not exists last_custody_holder text;
 alter table public.students add column if not exists last_custody_at timestamptz;
 alter table public.students add column if not exists active_pickup_pass jsonb;
+alter table public.students add column if not exists can_self_dismiss boolean default false;
+-- ALTER TABLE students ADD COLUMN IF NOT EXISTS can_self_dismiss BOOLEAN DEFAULT FALSE;
 
 create index if not exists students_parent_whatsapp_idx
   on public.students (parent_whatsapp);

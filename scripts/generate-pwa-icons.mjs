@@ -6,7 +6,7 @@ import sharp from "sharp";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sourcePath = path.join(root, "public", "ParentEase-logo.png");
 const outDir = path.join(root, "public", "icons");
-const background = { r: 46, g: 16, b: 101, alpha: 1 };
+const background = { r: 255, g: 255, b: 255, alpha: 1 };
 
 const { data, info } = await sharp(sourcePath)
   .ensureAlpha()
@@ -67,6 +67,7 @@ async function writeIcon(filename, size) {
     },
   })
     .composite([{ input: resized, gravity: "centre" }])
+    .flatten({ background })
     .png()
     .toFile(path.join(outDir, filename));
 }

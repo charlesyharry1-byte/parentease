@@ -1,4 +1,4 @@
-const CACHE_NAME = "parentease-shell-v1";
+const CACHE_NAME = "parentease-shell-v2";
 const PRECACHE_URLS = [
   "/",
   "/manifest.webmanifest",

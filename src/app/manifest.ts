@@ -8,7 +8,7 @@ export default function manifest(): MetadataRoute.Manifest {
       "Child custody handover, crèche care digests, and school pickup security.",
     start_url: "/",
     display: "standalone",
-    background_color: "#2E1065",
+    background_color: "#FFFFFF",
     theme_color: "#3B0764",
     orientation: "portrait",
     icons: [

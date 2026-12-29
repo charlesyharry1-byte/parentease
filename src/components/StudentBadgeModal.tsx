@@ -31,14 +31,14 @@ export function StudentBadgeModal({ student, onClose }: Props) {
           <button
             type="button"
             onClick={onClose}
-            className="h-12 rounded-2xl border border-slate-200 font-semibold text-plum transition hover:bg-slate-50"
+            className="tap rounded-2xl border border-slate-200 font-semibold text-plum transition hover:bg-slate-50"
           >
             Close
           </button>
           <button
             type="button"
             onClick={() => window.print()}
-            className="flex h-12 items-center justify-center gap-2 rounded-2xl bg-plum font-semibold text-white transition hover:bg-plum-dark"
+            className="tap flex items-center justify-center gap-2 rounded-2xl bg-plum font-semibold text-white transition hover:bg-plum-dark"
           >
             <Printer className="h-4 w-4" />
             Print ID Badge

@@ -11,20 +11,29 @@ import {
 } from "react";
 import {
   addCareLog,
-  addScanLog,
+  addStaff,
   addStudent,
+  applyDerivedCustody,
+  createPickupPass,
+  deleteStaff,
+  ensureDemoStaff,
   generatePickupOtp,
+  listStaff,
   listStudents,
   listTodayCareLogs,
   listTodayScanLogs,
   payFeeBalance,
+  transferCustody,
 } from "./store";
 import { friendlyError, getSupabase } from "./supabase";
 import type {
   CareLog,
+  NewStaffInput,
   NewStudentInput,
+  PickupPass,
   ScanAction,
   ScanLog,
+  StaffAccount,
   Student,
   ToastMessage,
   ToastTone,
@@ -38,16 +47,20 @@ type DataContextValue = {
   students: Student[];
   scanLogs: ScanLog[];
   careLogs: CareLog[];
+  staff: StaffAccount[];
   toasts: ToastMessage[];
   refresh: () => Promise<void>;
   notify: (message: string, tone?: ToastTone) => void;
   dismissToast: (id: string) => void;
   createStudent: (input: NewStudentInput) => Promise<Student>;
-  recordScan: (input: {
+  createStaff: (input: NewStaffInput) => Promise<StaffAccount>;
+  removeStaff: (id: string) => Promise<void>;
+  recordCustody: (input: {
     student_id: string;
     action: ScanAction;
-    picked_up_by?: string | null;
-  }) => Promise<ScanLog>;
+    status: string;
+    holder: string;
+  }) => Promise<{ student: Student; log: ScanLog }>;
   recordCare: (input: {
     student_id: string;
     category: CareLog["category"];
@@ -55,8 +68,13 @@ type DataContextValue = {
     temperature?: number | null;
     note?: string | null;
     urgent?: boolean;
+    logged_by?: string | null;
   }) => Promise<CareLog>;
   issueOtp: (studentId: string) => Promise<string>;
+  issuePickupPass: (
+    studentId: string,
+    input: { name: string; phone: string; relationship: string },
+  ) => Promise<PickupPass>;
   settleFees: (studentId: string) => Promise<Student>;
   whatsapp: WhatsAppPreviewPayload | null;
   showWhatsApp: (payload: WhatsAppPreviewPayload) => void;
@@ -72,6 +90,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [students, setStudents] = useState<Student[]>([]);
   const [scanLogs, setScanLogs] = useState<ScanLog[]>([]);
   const [careLogs, setCareLogs] = useState<CareLog[]>([]);
+  const [staff, setStaff] = useState<StaffAccount[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [whatsapp, setWhatsapp] = useState<WhatsAppPreviewPayload | null>(null);
 
@@ -91,14 +110,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     try {
       setError(null);
-      const [nextStudents, nextScans, nextCare] = await Promise.all([
+      const [nextStudents, nextScans, nextCare, nextStaff] = await Promise.all([
         listStudents(),
         listTodayScanLogs(),
         listTodayCareLogs(),
+        listStaff().catch(() => [] as StaffAccount[]),
       ]);
-      setStudents(nextStudents);
+      setStudents(applyDerivedCustody(nextStudents, nextScans));
       setScanLogs(nextScans);
       setCareLogs(nextCare);
+      setStaff(nextStaff);
     } catch (err) {
       const message = friendlyError(err);
       setError(message);
@@ -111,7 +132,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void refresh();
+      void ensureDemoStaff().finally(() => {
+        void refresh();
+      });
     }, 0);
     return () => window.clearTimeout(timer);
   }, [refresh]);
@@ -144,6 +167,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
             void refresh();
           },
         )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "staff_accounts" },
+          () => {
+            void refresh();
+          },
+        )
         .subscribe();
     } catch {
       // Initial refresh already reports configuration errors.
@@ -163,6 +193,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       students,
       scanLogs,
       careLogs,
+      staff,
       toasts,
       refresh,
       notify,
@@ -179,12 +210,35 @@ export function DataProvider({ children }: { children: ReactNode }) {
           throw new Error(message);
         }
       },
-      recordScan: async (input) => {
+      createStaff: async (input) => {
         try {
-          const log = await addScanLog(input);
+          const account = await addStaff(input);
           await refresh();
-          notify("Scan saved to the live activity log.", "success");
-          return log;
+          notify(`${account.full_name} can now sign in.`, "success");
+          return account;
+        } catch (err) {
+          const message = friendlyError(err);
+          notify(message, "error");
+          throw new Error(message);
+        }
+      },
+      removeStaff: async (id) => {
+        try {
+          await deleteStaff(id);
+          await refresh();
+          notify("Staff account removed.", "success");
+        } catch (err) {
+          const message = friendlyError(err);
+          notify(message, "error");
+          throw new Error(message);
+        }
+      },
+      recordCustody: async (input) => {
+        try {
+          const result = await transferCustody(input);
+          await refresh();
+          notify("Custody updated in real time.", "success");
+          return result;
         } catch (err) {
           const message = friendlyError(err);
           notify(message, "error");
@@ -215,6 +269,18 @@ export function DataProvider({ children }: { children: ReactNode }) {
           throw new Error(message);
         }
       },
+      issuePickupPass: async (studentId, input) => {
+        try {
+          const pass = await createPickupPass(studentId, input);
+          await refresh();
+          notify("Pickup assistant pass is ready to share.", "success");
+          return pass;
+        } catch (err) {
+          const message = friendlyError(err);
+          notify(message, "error");
+          throw new Error(message);
+        }
+      },
       settleFees: async (studentId) => {
         try {
           const student = await payFeeBalance(studentId);
@@ -238,6 +304,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       students,
       scanLogs,
       careLogs,
+      staff,
       toasts,
       refresh,
       notify,

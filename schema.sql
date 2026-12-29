@@ -1,5 +1,6 @@
 -- ParentEase live schema matching the current Supabase tables.
 -- Public read/write RLS is enabled for MVP testing only.
+-- Run this in the Supabase SQL editor after pulling the latest app.
 
 create extension if not exists "pgcrypto";
 
@@ -14,8 +15,17 @@ create table if not exists public.students (
   fee_balance numeric(12, 2) not null default 0,
   authorized_pickups jsonb not null default '[]'::jsonb,
   pickup_otp text,
+  custody_status text not null default 'At Home',
+  last_custody_holder text,
+  last_custody_at timestamptz,
+  active_pickup_pass jsonb,
   created_at timestamptz not null default now()
 );
+
+alter table public.students add column if not exists custody_status text not null default 'At Home';
+alter table public.students add column if not exists last_custody_holder text;
+alter table public.students add column if not exists last_custody_at timestamptz;
+alter table public.students add column if not exists active_pickup_pass jsonb;
 
 create index if not exists students_parent_whatsapp_idx
   on public.students (parent_whatsapp);
@@ -54,9 +64,28 @@ create index if not exists care_logs_student_id_idx
 create index if not exists care_logs_created_at_idx
   on public.care_logs (created_at desc);
 
+create table if not exists public.staff_accounts (
+  id uuid primary key default gen_random_uuid(),
+  full_name text not null,
+  email text,
+  phone text,
+  pin text not null,
+  role text not null,
+  bus_route text,
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists staff_accounts_email_idx
+  on public.staff_accounts (lower(email))
+  where email is not null;
+
+create index if not exists staff_accounts_phone_idx
+  on public.staff_accounts (phone);
+
 alter table public.students enable row level security;
 alter table public.scan_logs enable row level security;
 alter table public.care_logs enable row level security;
+alter table public.staff_accounts enable row level security;
 
 drop policy if exists "Public read students" on public.students;
 drop policy if exists "Public insert students" on public.students;
@@ -88,7 +117,42 @@ create policy "Public insert care_logs" on public.care_logs for insert with chec
 create policy "Public update care_logs" on public.care_logs for update using (true) with check (true);
 create policy "Public delete care_logs" on public.care_logs for delete using (true);
 
+drop policy if exists "Public read staff_accounts" on public.staff_accounts;
+drop policy if exists "Public insert staff_accounts" on public.staff_accounts;
+drop policy if exists "Public update staff_accounts" on public.staff_accounts;
+drop policy if exists "Public delete staff_accounts" on public.staff_accounts;
+
+create policy "Public read staff_accounts" on public.staff_accounts for select using (true);
+create policy "Public insert staff_accounts" on public.staff_accounts for insert with check (true);
+create policy "Public update staff_accounts" on public.staff_accounts for update using (true) with check (true);
+create policy "Public delete staff_accounts" on public.staff_accounts for delete using (true);
+
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on public.students to anon, authenticated;
 grant select, insert, update, delete on public.scan_logs to anon, authenticated;
 grant select, insert, update, delete on public.care_logs to anon, authenticated;
+grant select, insert, update, delete on public.staff_accounts to anon, authenticated;
+
+insert into public.staff_accounts (full_name, email, phone, pin, role, bus_route)
+select 'School Proprietor', 'admin@parentease.ng', '+2348000001111', '1111', 'admin', null
+where not exists (
+  select 1 from public.staff_accounts where lower(email) = 'admin@parentease.ng'
+);
+
+insert into public.staff_accounts (full_name, email, phone, pin, role, bus_route)
+select 'Gate Security', 'gate@parentease.ng', '+2348000002222', '2222', 'gate', null
+where not exists (
+  select 1 from public.staff_accounts where lower(email) = 'gate@parentease.ng'
+);
+
+insert into public.staff_accounts (full_name, email, phone, pin, role, bus_route)
+select 'School Bus Driver', 'driver@parentease.ng', '+2348000003333', '3333', 'driver', 'Bus A'
+where not exists (
+  select 1 from public.staff_accounts where lower(email) = 'driver@parentease.ng'
+);
+
+insert into public.staff_accounts (full_name, email, phone, pin, role, bus_route)
+select 'Creche Teacher', 'creche@parentease.ng', '+2348000004444', '4444', 'teacher', null
+where not exists (
+  select 1 from public.staff_accounts where lower(email) = 'creche@parentease.ng'
+);

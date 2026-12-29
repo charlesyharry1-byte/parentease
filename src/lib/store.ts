@@ -1,18 +1,26 @@
+import { CUSTODY, DEMO_STAFF } from "./constants";
+import { deriveCustodyFromScans } from "./custody";
 import {
   generateOtp,
   normalizePhone,
   phonesMatch,
   startOfTodayISO,
+  todayISODate,
 } from "./format";
 import { friendlyError, getSupabase } from "./supabase";
 import type {
   CareCategory,
   CareLog,
+  NewStaffInput,
   NewStudentInput,
+  PickupPass,
   PickupPerson,
   ScanAction,
   ScanLog,
   Section,
+  SessionUser,
+  StaffAccount,
+  StaffRole,
   Student,
 } from "./types";
 import { SECTIONS } from "./types";
@@ -28,6 +36,10 @@ type StudentRow = {
   fee_balance: number | string | null;
   authorized_pickups: unknown;
   pickup_otp: string | null;
+  custody_status?: string | null;
+  last_custody_holder?: string | null;
+  last_custody_at?: string | null;
+  active_pickup_pass?: unknown;
   created_at: string;
 };
 
@@ -52,10 +64,51 @@ type CareRow = {
   students?: { full_name?: string | null } | { full_name?: string | null }[] | null;
 };
 
+type StaffRow = Record<string, unknown>;
+
+const SCAN_ACTIONS: ScanAction[] = [
+  "morning_checkin",
+  "bus_boarding",
+  "afternoon_pickup",
+  "morning_bus_pickup",
+  "bus_gate_handover",
+  "walkin_checkin",
+  "class_received",
+  "afternoon_bus_boarding",
+  "home_dropoff",
+];
+
 function asSection(value: string): Section {
   return (SECTIONS as readonly string[]).includes(value)
     ? (value as Section)
     : "Crèche";
+}
+
+function asStaffRole(value: string): StaffRole {
+  const role = value.toLowerCase();
+  if (role.includes("gate") || role.includes("security") || role.includes("guard")) {
+    return "gate";
+  }
+  if (role.includes("driver") || role.includes("bus")) return "driver";
+  if (
+    role.includes("teacher") ||
+    role.includes("creche") ||
+    role.includes("crèche") ||
+    role.includes("care")
+  ) {
+    return "teacher";
+  }
+  return "admin";
+}
+
+function staffField(row: StaffRow, keys: string[]): string | null {
+  for (const key of keys) {
+    const value = row[key];
+    if (value == null) continue;
+    const text = String(value).trim();
+    if (text) return text;
+  }
+  return null;
 }
 
 function parsePickups(value: unknown): PickupPerson[] {
@@ -87,6 +140,34 @@ function parsePickups(value: unknown): PickupPerson[] {
   return pickups;
 }
 
+function parsePickupPass(value: unknown): PickupPass | null {
+  const raw =
+    typeof value === "string"
+      ? (() => {
+          try {
+            return JSON.parse(value) as unknown;
+          } catch {
+            return null;
+          }
+        })()
+      : value;
+  if (!raw || typeof raw !== "object") return null;
+  const pass = raw as Record<string, unknown>;
+  const name = String(pass.name ?? "").trim();
+  const token = String(pass.token ?? "").trim();
+  const pin = String(pass.pin ?? "").trim();
+  if (!name || !token || !pin) return null;
+  return {
+    name,
+    phone: String(pass.phone ?? "").trim(),
+    relationship: String(pass.relationship ?? "Pickup assistant").trim(),
+    pin,
+    token,
+    valid_on: String(pass.valid_on ?? todayISODate()),
+    created_at: String(pass.created_at ?? new Date().toISOString()),
+  };
+}
+
 function joinedName(
   students: ScanRow["students"] | CareRow["students"],
 ): string | null {
@@ -96,15 +177,17 @@ function joinedName(
 }
 
 function asScanAction(value: string): ScanAction {
-  if (value === "bus_boarding" || value === "afternoon_pickup") return value;
-  return "morning_checkin";
+  return SCAN_ACTIONS.includes(value as ScanAction)
+    ? (value as ScanAction)
+    : "morning_checkin";
 }
 
 function asCareCategory(value: string): CareCategory {
   if (
     value === "nap_hygiene" ||
     value === "mood_learning" ||
-    value === "health"
+    value === "health" ||
+    value === "digest"
   ) {
     return value;
   }
@@ -124,6 +207,10 @@ function mapStudent(row: StudentRow): Student {
     fee_balance: Number(row.fee_balance ?? 0),
     authorized_pickups: parsePickups(row.authorized_pickups),
     pickup_otp: row.pickup_otp ?? null,
+    custody_status: row.custody_status || CUSTODY.home,
+    last_custody_holder: row.last_custody_holder ?? null,
+    last_custody_at: row.last_custody_at ?? null,
+    active_pickup_pass: parsePickupPass(row.active_pickup_pass),
     created_at: String(row.created_at),
   };
 }
@@ -156,8 +243,51 @@ function mapCare(row: CareRow): CareLog {
   };
 }
 
+function mapStaff(row: StaffRow): StaffAccount {
+  return {
+    id: String(row.id ?? ""),
+    full_name: staffField(row, ["full_name", "name", "staff_name"]) || "Staff",
+    email: staffField(row, ["email", "staff_email", "login_email", "username"]),
+    phone: staffField(row, ["phone", "phone_number", "whatsapp", "staff_phone"]),
+    pin: staffField(row, ["pin", "pin_code", "staff_pin", "login_pin", "access_pin", "passcode"]) || "",
+    role: asStaffRole(String(row.role ?? row.staff_role ?? row.account_role ?? "admin")),
+    bus_route: staffField(row, ["bus_route", "route", "assigned_route"]),
+    created_at: String(row.created_at ?? new Date().toISOString()),
+  };
+}
+
 function raise(error: { message: string } | null): never {
   throw new Error(friendlyError(error ?? new Error("Unknown database error")));
+}
+
+function missingRelation(message: string): boolean {
+  return /could not find the table|schema cache|does not exist|staff_accounts/i.test(
+    message,
+  );
+}
+
+function missingColumn(message: string): boolean {
+  return /could not find the .* column|column .* does not exist/i.test(message);
+}
+
+export function applyDerivedCustody(
+  students: Student[],
+  scans: ScanLog[],
+): Student[] {
+  return students.map((student) => {
+    if (student.last_custody_at || student.custody_status !== CUSTODY.home) {
+      return student;
+    }
+    const studentScans = scans.filter((log) => log.student_id === student.id);
+    if (studentScans.length === 0) return student;
+    const derived = deriveCustodyFromScans(studentScans);
+    return {
+      ...student,
+      custody_status: derived.status,
+      last_custody_holder: derived.holder,
+      last_custody_at: derived.at,
+    };
+  });
 }
 
 export async function listStudents(): Promise<Student[]> {
@@ -189,7 +319,7 @@ export async function findStudentsByWhatsApp(phone: string): Promise<Student[]> 
 }
 
 export async function addStudent(input: NewStudentInput): Promise<Student> {
-  const payload = {
+  const payload: Record<string, unknown> = {
     full_name: input.full_name.trim(),
     class_section: input.section,
     bus_route: input.bus_route?.trim() || null,
@@ -205,16 +335,29 @@ export async function addStudent(input: NewStudentInput): Promise<Student> {
         relationship: person.relationship?.trim() || undefined,
       })),
     pickup_otp: null,
+    custody_status: CUSTODY.home,
+    last_custody_holder: "Parent / Home",
+    last_custody_at: new Date().toISOString(),
+    active_pickup_pass: null,
   };
 
   const supabase = getSupabase();
-  const { data, error } = await supabase
+  const first = await supabase.from("students").insert(payload).select("*").single();
+  if (!first.error) return mapStudent(first.data as StudentRow);
+  if (!missingColumn(first.error.message)) raise(first.error);
+
+  const fallbackPayload = { ...payload };
+  delete fallbackPayload.custody_status;
+  delete fallbackPayload.last_custody_holder;
+  delete fallbackPayload.last_custody_at;
+  delete fallbackPayload.active_pickup_pass;
+  const fallback = await supabase
     .from("students")
-    .insert(payload)
+    .insert(fallbackPayload)
     .select("*")
     .single();
-  if (error) raise(error);
-  return mapStudent(data as StudentRow);
+  if (fallback.error) raise(fallback.error);
+  return mapStudent(fallback.data as StudentRow);
 }
 
 export async function updateStudent(
@@ -228,8 +371,25 @@ export async function updateStudent(
     .eq("id", id)
     .select("*")
     .single();
-  if (error) raise(error);
-  return mapStudent(data as StudentRow);
+  if (!error) return mapStudent(data as StudentRow);
+  if (!missingColumn(error.message)) raise(error);
+
+  const fallbackPatch = { ...patch };
+  delete fallbackPatch.custody_status;
+  delete fallbackPatch.last_custody_holder;
+  delete fallbackPatch.last_custody_at;
+  delete fallbackPatch.active_pickup_pass;
+  if (Object.keys(fallbackPatch).length === 0) {
+    return getStudent(id);
+  }
+  const fallback = await supabase
+    .from("students")
+    .update(fallbackPatch)
+    .eq("id", id)
+    .select("*")
+    .single();
+  if (fallback.error) raise(fallback.error);
+  return mapStudent(fallback.data as StudentRow);
 }
 
 async function selectScanLogs(filter?: {
@@ -328,6 +488,33 @@ export async function addScanLog(input: {
   return mapScan(data as ScanRow);
 }
 
+export async function transferCustody(input: {
+  student_id: string;
+  action: ScanAction;
+  status: string;
+  holder: string;
+}): Promise<{ student: Student; log: ScanLog }> {
+  const log = await addScanLog({
+    student_id: input.student_id,
+    action: input.action,
+    picked_up_by: input.holder,
+  });
+  const student = await updateStudent(input.student_id, {
+    custody_status: input.status,
+    last_custody_holder: input.holder,
+    last_custody_at: log.created_at,
+  });
+  return {
+    student: {
+      ...student,
+      custody_status: input.status,
+      last_custody_holder: input.holder,
+      last_custody_at: log.created_at,
+    },
+    log,
+  };
+}
+
 export async function listTodayCareLogs(): Promise<CareLog[]> {
   return selectCareLogs({ todayOnly: true });
 }
@@ -344,6 +531,7 @@ export async function addCareLog(input: {
   temperature?: number | null;
   note?: string | null;
   urgent?: boolean;
+  logged_by?: string | null;
 }): Promise<CareLog> {
   const notes = [
     input.action,
@@ -358,7 +546,7 @@ export async function addCareLog(input: {
     category: input.category,
     status: input.urgent ? "urgent" : "logged",
     notes,
-    logged_by: "Class Teacher",
+    logged_by: input.logged_by || "Class Teacher",
   };
 
   const supabase = getSupabase();
@@ -397,6 +585,51 @@ export function isOtpValid(student: Student, otp: string): boolean {
   return Boolean(student.pickup_otp) && student.pickup_otp === otp.trim();
 }
 
+export async function createPickupPass(
+  studentId: string,
+  input: { name: string; phone: string; relationship: string },
+): Promise<PickupPass> {
+  const pass: PickupPass = {
+    name: input.name.trim(),
+    phone: normalizePhone(input.phone),
+    relationship: input.relationship.trim() || "Pickup assistant",
+    pin: generateOtp(),
+    token: crypto.randomUUID(),
+    valid_on: todayISODate(),
+    created_at: new Date().toISOString(),
+  };
+  await updateStudent(studentId, {
+    active_pickup_pass: pass,
+    pickup_otp: pass.pin,
+  });
+  return pass;
+}
+
+export function isPickupPassValid(student: Student, token: string, pin?: string): boolean {
+  const pass = student.active_pickup_pass;
+  if (!pass) return false;
+  if (pass.valid_on !== todayISODate()) return false;
+  if (pass.token !== token.trim()) return false;
+  if (pin && pass.pin !== pin.trim()) return false;
+  return true;
+}
+
+export function findStudentByPickupPass(
+  students: Student[],
+  code: string,
+): { student: Student; token: string } | null {
+  const value = code.trim();
+  const match = value.match(/^PEPASS:([^:]+):(.+)$/i);
+  if (!match) return null;
+  const student = students.find((item) => item.id === match[1]);
+  if (!student) return null;
+  return { student, token: match[2] };
+}
+
+export function pickupPassQrValue(studentId: string, token: string): string {
+  return `PEPASS:${studentId}:${token}`;
+}
+
 export async function payFeeBalance(studentId: string): Promise<Student> {
   return updateStudent(studentId, { fee_balance: 0 });
 }
@@ -409,4 +642,125 @@ export function findStudentByQr(
   return students.find(
     (student) => student.qr_code === value || student.id === value,
   );
+}
+
+export async function listStaff(): Promise<StaffAccount[]> {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from("staff_accounts")
+    .select("*")
+    .order("full_name");
+  if (error) {
+    if (missingRelation(error.message)) return demoStaffAccounts();
+    raise(error);
+  }
+  return ((data ?? []) as StaffRow[]).map(mapStaff);
+}
+
+export async function ensureDemoStaff(): Promise<StaffAccount[]> {
+  try {
+    const existing = await listStaff();
+    const emails = new Set(
+      existing.map((staff) => staff.email?.toLowerCase()).filter(Boolean),
+    );
+    const missing = DEMO_STAFF.filter((demo) => !emails.has(demo.email));
+    if (missing.length === 0) return existing;
+    const supabase = getSupabase();
+    const { error } = await supabase.from("staff_accounts").insert(
+      missing.map((demo) => ({
+        full_name: demo.name,
+        email: demo.email,
+        pin: demo.pin,
+        role: demo.role,
+        bus_route: demo.role === "driver" ? "Bus A" : null,
+      })),
+    );
+    if (error && !missingRelation(error.message)) {
+      return existing.length ? existing : demoStaffAccounts();
+    }
+    return listStaff();
+  } catch {
+    return demoStaffAccounts();
+  }
+}
+
+export async function addStaff(input: NewStaffInput): Promise<StaffAccount> {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from("staff_accounts")
+    .insert({
+      full_name: input.full_name.trim(),
+      email: input.email?.trim().toLowerCase() || null,
+      phone: input.phone ? normalizePhone(input.phone) : null,
+      pin: input.pin.trim(),
+      role: input.role,
+      bus_route: input.bus_route?.trim() || null,
+    })
+    .select("*")
+    .single();
+  if (error) raise(error);
+  return mapStaff(data as StaffRow);
+}
+
+export async function deleteStaff(id: string): Promise<void> {
+  const supabase = getSupabase();
+  const { error } = await supabase.from("staff_accounts").delete().eq("id", id);
+  if (error) raise(error);
+}
+
+export async function loginStaff(
+  identifier: string,
+  pin: string,
+): Promise<SessionUser> {
+  const staffList = await ensureDemoStaff();
+  const needle = identifier.trim().toLowerCase();
+  const pinValue = pin.trim();
+  const match =
+    staffList.find((staff) => {
+      const emailMatch = staff.email?.toLowerCase() === needle;
+      const phoneMatch = staff.phone ? phonesMatch(staff.phone, identifier) : false;
+      return (emailMatch || phoneMatch) && staff.pin === pinValue;
+    }) ||
+    demoStaffAccounts().find((staff) => {
+      const emailMatch = staff.email?.toLowerCase() === needle;
+      return emailMatch && staff.pin === pinValue;
+    });
+  if (!match) {
+    throw new Error("Those staff details do not match a ParentEase account.");
+  }
+  return {
+    role: match.role,
+    id: match.id,
+    name: match.full_name,
+    email: match.email,
+    phone: match.phone,
+    bus_route: match.bus_route,
+  };
+}
+
+export async function loginParent(phone: string): Promise<SessionUser> {
+  const children = await findStudentsByWhatsApp(phone);
+  if (children.length === 0) {
+    throw new Error("No student is linked to that WhatsApp number.");
+  }
+  return {
+    role: "parent",
+    id: normalizePhone(phone),
+    name: children[0].parent_name,
+    phone: normalizePhone(phone),
+    studentIds: children.map((child) => child.id),
+  };
+}
+
+function demoStaffAccounts(): StaffAccount[] {
+  return DEMO_STAFF.map((demo) => ({
+    id: `demo-${demo.role}`,
+    full_name: demo.name,
+    email: demo.email,
+    phone: null,
+    pin: demo.pin,
+    role: demo.role,
+    bus_route: demo.role === "driver" ? "Bus A" : null,
+    created_at: new Date().toISOString(),
+  }));
 }

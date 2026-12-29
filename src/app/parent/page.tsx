@@ -1,21 +1,25 @@
 "use client";
 
+import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useMemo, useState } from "react";
-import { KeyRound, Search, Wallet } from "lucide-react";
+import { QrCode, Share2, Wallet } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
-import { Logo } from "@/components/Logo";
-import { PageHero } from "@/components/PageHero";
+import { RequireRole } from "@/components/RequireRole";
 import { SCAN_ACTION_LABELS } from "@/lib/constants";
+import { custodyBanner } from "@/lib/custody";
+import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/data-context";
 import { formatNaira, formatTime } from "@/lib/format";
-import { schoolDayStats } from "@/lib/stats";
+import { tapHaptic } from "@/lib/session";
 import {
   findStudentsByWhatsApp,
   listStudentCareLogs,
   listStudentScanLogs,
+  pickupPassQrValue,
 } from "@/lib/store";
-import type { CareLog, ScanLog, Student } from "@/lib/types";
+import type { CareLog, PickupPass, ScanLog, Student } from "@/lib/types";
+import { pickupPassMessage } from "@/lib/whatsapp";
 
 type TimelineItem = {
   id: string;
@@ -26,111 +30,90 @@ type TimelineItem = {
 };
 
 export default function ParentPage() {
-  const {
-    ready,
-    students,
-    scanLogs,
-    careLogs,
-    issueOtp,
-    settleFees,
-    notify,
-  } = useData();
-  const [phone, setPhone] = useState("");
-  const [loadedPhone, setLoadedPhone] = useState("");
-  const [children, setChildren] = useState<Student[]>([]);
-  const [lookingUp, setLookingUp] = useState(false);
-  const [otpByStudent, setOtpByStudent] = useState<Record<string, string>>({});
-  const [otpBusyId, setOtpBusyId] = useState<string | null>(null);
-  const [timelines, setTimelines] = useState<Record<string, TimelineItem[]>>({});
-  const [timelineLoading, setTimelineLoading] = useState(false);
-  const [payingId, setPayingId] = useState<string | null>(null);
-  const [paySuccess, setPaySuccess] = useState<string | null>(null);
-
-  const stats = useMemo(
-    () => schoolDayStats(students, scanLogs, careLogs),
-    [students, scanLogs, careLogs],
+  return (
+    <RequireRole roles={["parent"]}>
+      <ParentModule />
+    </RequireRole>
   );
+}
 
-  async function loadParent(nextPhone: string) {
-    if (!nextPhone.trim()) {
-      notify("Enter the WhatsApp number registered with the school.", "error");
-      return;
-    }
-    setLookingUp(true);
-    setPaySuccess(null);
-    try {
-      const matches = await findStudentsByWhatsApp(nextPhone);
-      setLoadedPhone(nextPhone);
-      setChildren(matches);
-      if (matches.length === 0) {
-        notify("No student is linked to that WhatsApp number.", "error");
-      }
-    } catch (err) {
-      notify(
-        err instanceof Error
-          ? err.message
-          : "Could not look up that WhatsApp number.",
-        "error",
-      );
-    } finally {
-      setLookingUp(false);
-    }
-  }
+function ParentModule() {
+  const { session } = useAuth();
+  const { ready, students, scanLogs, careLogs, issuePickupPass, settleFees, notify, showWhatsApp } =
+    useData();
+  const [children, setChildren] = useState<Student[]>([]);
+  const [timelines, setTimelines] = useState<Record<string, TimelineItem[]>>({});
+  const [passByStudent, setPassByStudent] = useState<Record<string, PickupPass>>({});
+  const [assistantName, setAssistantName] = useState("");
+  const [assistantPhone, setAssistantPhone] = useState("+234");
+  const [relationship, setRelationship] = useState("Nanny");
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [payingId, setPayingId] = useState<string | null>(null);
+
+  const phone = session?.phone || session?.id || "";
 
   useEffect(() => {
-    if (!loadedPhone) return;
+    if (!phone) return;
     let cancelled = false;
-    const timer = window.setTimeout(() => {
-      setTimelineLoading(true);
-      void (async () => {
-        try {
-          const matches = await findStudentsByWhatsApp(loadedPhone);
-          const nextTimelines: Record<string, TimelineItem[]> = {};
-          for (const child of matches) {
-            nextTimelines[child.id] = await buildTimeline(child);
-          }
-          if (!cancelled) {
-            setChildren(matches);
-            setTimelines(nextTimelines);
-          }
-        } catch (err) {
-          if (!cancelled) {
-            notify(
-              err instanceof Error
-                ? err.message
-                : "Could not load today’s live timeline.",
-              "error",
-            );
-          }
-        } finally {
-          if (!cancelled) setTimelineLoading(false);
+    void (async () => {
+      try {
+        const matches = await findStudentsByWhatsApp(phone);
+        const nextTimelines: Record<string, TimelineItem[]> = {};
+        for (const child of matches) {
+          nextTimelines[child.id] = await buildTimeline(child);
         }
-      })();
-    }, 0);
+        if (!cancelled) {
+          setChildren(matches);
+          setTimelines(nextTimelines);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          notify(
+            err instanceof Error ? err.message : "Could not load today’s live timeline.",
+            "error",
+          );
+        }
+      }
+    })();
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
     };
-  }, [loadedPhone, students, scanLogs, careLogs, notify]);
+  }, [phone, students, scanLogs, careLogs, notify]);
 
-  async function onGenerateOtp(student: Student) {
-    setOtpBusyId(student.id);
+  const liveChildren = useMemo(
+    () =>
+      children.map(
+        (child) => students.find((student) => student.id === child.id) || child,
+      ),
+    [children, students],
+  );
+
+  async function onCreatePass(student: Student) {
+    if (!assistantName.trim() || !assistantPhone.trim()) {
+      notify("Enter the pickup assistant’s name and phone number.", "error");
+      return;
+    }
+    tapHaptic();
+    setBusyId(student.id);
     try {
-      const otp = await issueOtp(student.id);
-      setOtpByStudent((prev) => ({ ...prev, [student.id]: otp }));
+      const pass = await issuePickupPass(student.id, {
+        name: assistantName,
+        phone: assistantPhone,
+        relationship,
+      });
+      setPassByStudent((prev) => ({ ...prev, [student.id]: pass }));
     } catch {
       // Toast is shown by the data layer.
     } finally {
-      setOtpBusyId(null);
+      setBusyId(null);
     }
   }
 
   async function onPay(student: Student) {
+    tapHaptic();
     setPayingId(student.id);
-    setPaySuccess(null);
     try {
       await settleFees(student.id);
-      setPaySuccess(student.id);
     } catch {
       // Toast is shown by the data layer.
     } finally {
@@ -138,212 +121,174 @@ export default function ParentPage() {
     }
   }
 
-  if (!ready) {
-    return <LoadingState label="Opening the live parent portal…" />;
-  }
+  if (!ready) return <LoadingState label="Opening the live parent portal…" />;
 
   return (
     <div className="space-y-4">
-      <section className="overflow-hidden rounded-2xl bg-gradient-to-br from-[#2E1065] via-[#4C1D95] to-[#3B0764] p-5 text-center shadow-md">
-        <div className="flex justify-center">
-          <Logo framed="showcase" className="h-16 w-auto" preload />
-        </div>
-        <p className="mt-4 text-xs font-semibold uppercase tracking-[0.18em] text-[#FDBA74]">
-          Parent Portal · No App Install Needed
+      <section className="rounded-[1.5rem] bg-gradient-to-br from-[#3B0764] to-[#0D9488] p-4 text-white shadow-md">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">
+          Parent Assurance
         </p>
-        <h1 className="mt-2 text-2xl font-extrabold text-white">Today with your child</h1>
+        <h1 className="mt-1 text-2xl font-extrabold">Where is my child?</h1>
         <p className="mt-1 text-sm text-white/80">
-          Enter the WhatsApp number registered with the school.
+          Live custody, care digest, pickup pass, and school fees.
         </p>
       </section>
 
-      <PageHero
-        eyebrow="Live school day"
-        title="Today at a glance"
-        copy="Gate arrivals, pending pickups, care logs, and fee recovery update as the school day moves."
-        stats={[
-          { label: "Checked In", value: String(stats.checkedIn), accent: "teal" },
-          { label: "Pending Pickups", value: String(stats.pendingPickups), accent: "amber" },
-          { label: "Crèche Logs", value: String(stats.crecheLogs), accent: "amber" },
-          { label: "Fee Recovery", value: `${stats.feeRecovery}%`, accent: "indigo" },
-        ]}
-      />
-
-      <section className="space-y-3 rounded-2xl border border-white/80 bg-white p-5 shadow-sm transition-all hover:shadow-md">
-        <label className="block space-y-1">
-          <span className="text-sm font-semibold">WhatsApp Phone Number</span>
-          <input
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="+2348012345678"
-            inputMode="tel"
-            className="h-12 w-full rounded-2xl border border-slate-200 px-3 text-base focus:outline-none focus:ring-2 focus:ring-purple-600"
-          />
-        </label>
-        <button
-          type="button"
-          disabled={lookingUp}
-          onClick={() => void loadParent(phone)}
-          className="h-12 w-full rounded-2xl bg-[#4C1D95] font-semibold text-white shadow-sm transition-all hover:bg-[#2E1065] hover:shadow-md disabled:opacity-60"
-        >
-          {lookingUp ? "Looking up your child…" : "Look Up My Child"}
-        </button>
-      </section>
-
-      {lookingUp ? <LoadingState label="Searching the student register…" /> : null}
-
-      {loadedPhone && !lookingUp && children.length === 0 ? (
+      {liveChildren.length === 0 ? (
         <EmptyState
-          icon={Search}
-          title="No student linked"
-          copy="No student is linked to that WhatsApp number."
+          icon={QrCode}
+          title="No linked children"
+          copy="This WhatsApp number is not on the student register."
         />
       ) : null}
 
-      {children.map((student) => {
+      {liveChildren.map((student) => {
         const paid = student.term_fee - student.fee_balance;
         const timeline = timelines[student.id] || [];
+        const studentScans = scanLogs.filter((log) => log.student_id === student.id);
+        const pass = passByStudent[student.id] || student.active_pickup_pass;
         return (
-          <article
-            key={student.id}
-            className="space-y-4 rounded-2xl border border-white/80 bg-white p-5 shadow-sm transition-all hover:shadow-md"
-          >
-            <div>
-              <h2 className="text-xl font-extrabold">{student.full_name}</h2>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <span className="inline-flex rounded-full bg-[#4C1D95] px-2.5 py-0.5 text-xs font-semibold text-white">
-                  {student.section}
-                </span>
-                {student.bus_route ? (
-                  <span className="inline-flex rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-800">
-                    {student.bus_route}
-                  </span>
-                ) : null}
-              </div>
-            </div>
+          <article key={student.id} className="space-y-4">
+            <section className="rounded-[1.5rem] bg-[#0D9488] p-4 text-white shadow-md">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/75">
+                Live custody
+              </p>
+              <h2 className="mt-1 text-xl font-extrabold">{student.full_name}</h2>
+              <p className="mt-2 text-sm leading-6">
+                {custodyBanner(student, studentScans)}
+              </p>
+              <p className="mt-2 text-xs text-white/80">
+                Responsible now: {student.last_custody_holder || "Parent / Home"}
+                {student.last_custody_at ? ` · ${formatTime(student.last_custody_at)}` : ""}
+              </p>
+            </section>
 
-            <section>
-              <h3 className="mb-2 font-bold">Live Today’s Timeline</h3>
-              {timelineLoading ? (
-                <p className="rounded-2xl border border-teal-200 bg-teal-50 px-3 py-3 text-sm text-teal-900">
-                  Loading today’s gate and care updates…
-                </p>
-              ) : timeline.length === 0 ? (
-                <p className="rounded-2xl border border-teal-200 bg-teal-50 px-3 py-3 text-sm text-teal-900">
-                  No gate, bus, or care updates yet today.
+            <section className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm">
+              <h3 className="font-bold">Create Pickup Assistant QR Pass</h3>
+              <input
+                value={assistantName}
+                onChange={(e) => setAssistantName(e.target.value)}
+                className="field"
+                placeholder="Assistant name"
+              />
+              <input
+                value={assistantPhone}
+                onChange={(e) => setAssistantPhone(e.target.value)}
+                className="field"
+                placeholder="+234..."
+                inputMode="tel"
+              />
+              <input
+                value={relationship}
+                onChange={(e) => setRelationship(e.target.value)}
+                className="field"
+                placeholder="Relationship"
+              />
+              <button
+                type="button"
+                disabled={busyId === student.id}
+                onClick={() => void onCreatePass(student)}
+                className="tap w-full rounded-2xl bg-[#3B0764] font-semibold text-white disabled:opacity-60"
+              >
+                {busyId === student.id ? "Creating pass…" : "Generate single-day QR pass"}
+              </button>
+              {pass ? (
+                <div className="rounded-2xl bg-[#F8F5FF] p-4 text-center">
+                  <div className="flex justify-center">
+                    <QRCodeSVG
+                      value={pickupPassQrValue(student.id, pass.token)}
+                      size={168}
+                      level="M"
+                      includeMargin
+                    />
+                  </div>
+                  <p className="mt-3 text-sm font-semibold">
+                    {pass.name} · {pass.relationship}
+                  </p>
+                  <p className="mt-1 text-3xl font-extrabold tracking-[0.3em] text-[#3B0764]">
+                    {pass.pin}
+                  </p>
+                  <p className="mt-1 text-xs text-muted">Valid today only · screenshot or share</p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      showWhatsApp({
+                        toName: pass.name,
+                        toPhone: pass.phone,
+                        title: "Pickup Assistant Pass",
+                        message: pickupPassMessage(student, pass),
+                      })
+                    }
+                    className="tap mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0D9488] font-semibold text-white"
+                  >
+                    <Share2 className="h-4 w-4" />
+                    Share via WhatsApp
+                  </button>
+                </div>
+              ) : null}
+            </section>
+
+            <section className="rounded-[1.5rem] bg-white p-4 shadow-sm">
+              <h3 className="mb-2 font-bold">Live Care Digest & Timeline</h3>
+              {timeline.length === 0 ? (
+                <p className="rounded-2xl bg-teal-50 px-3 py-3 text-sm text-teal-900">
+                  No bus, gate, or care updates yet today.
                 </p>
               ) : (
                 <ol className="space-y-2">
                   {timeline.map((item) => (
                     <li
                       key={item.id}
-                      className={`rounded-2xl border px-3 py-2 ${
+                      className={`rounded-2xl px-3 py-2 ${
                         item.tone === "coral"
-                          ? "border-rose-200 bg-rose-50"
+                          ? "bg-rose-50"
                           : item.tone === "amber"
-                            ? "border-orange-200 bg-orange-50"
-                            : "border-teal-200 bg-teal-50"
+                            ? "bg-orange-50"
+                            : "bg-teal-50"
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <p className="font-semibold">{item.title}</p>
-                        <span className="text-xs text-muted">
-                          {formatTime(item.at)}
-                        </span>
+                        <span className="text-xs text-muted">{formatTime(item.at)}</span>
                       </div>
-                      <span
-                        className={`mt-1 inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          item.tone === "coral"
-                            ? "bg-rose-600 text-white"
-                            : item.tone === "amber"
-                              ? "bg-[#F97316] text-white"
-                              : "bg-[#0D9488] text-white"
-                        }`}
-                      >
-                        {item.detail}
-                      </span>
+                      <p className="mt-1 text-sm">{item.detail}</p>
                     </li>
                   ))}
                 </ol>
               )}
             </section>
 
-            <section className="rounded-2xl bg-indigo-50 p-3">
-              <button
-                type="button"
-                disabled={otpBusyId === student.id}
-                onClick={() => void onGenerateOtp(student)}
-                className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#4C1D95] font-semibold text-white shadow-sm transition-all hover:bg-[#2E1065] hover:shadow-md disabled:opacity-60"
-              >
-                <KeyRound className="h-4 w-4" />
-                {otpBusyId === student.id
-                  ? "Saving pickup code…"
-                  : "Generate 4-Digit Pickup OTP"}
-              </button>
-              {otpByStudent[student.id] ? (
-                <p className="mt-3 text-center text-3xl font-extrabold tracking-[0.3em] text-[#4C1D95]">
-                  {otpByStudent[student.id]}
-                </p>
-              ) : student.pickup_otp ? (
-                <p className="mt-2 text-center text-sm text-muted">
-                  An OTP is already saved. Generate a new one if needed.
-                </p>
-              ) : (
-                <p className="mt-2 text-center text-sm text-muted">
-                  Share this code with a driver, nanny, or relative for today’s pickup.
-                </p>
-              )}
-            </section>
-
             <section
-              className={`rounded-2xl border p-3 ${
-                student.fee_balance > 0
-                  ? "border-rose-200 bg-rose-50"
-                  : "border-teal-200 bg-teal-50"
+              className={`rounded-[1.5rem] p-4 ${
+                student.fee_balance > 0 ? "bg-rose-50" : "bg-teal-50"
               }`}
             >
               <h3 className="mb-2 flex items-center gap-2 font-bold">
                 <Wallet className="h-4 w-4" />
-                School Fee Summary
+                School Fee Balance
               </h3>
-              <dl className="space-y-1 text-sm">
-                <Row label="Total Term Fee" value={formatNaira(student.term_fee)} />
-                <Row label="Amount Paid" value={formatNaira(paid)} />
-                <Row
-                  label="Balance Remaining"
-                  value={formatNaira(student.fee_balance)}
-                />
-              </dl>
+              <p className="text-sm">Term fee {formatNaira(student.term_fee)}</p>
+              <p className="text-sm">Paid {formatNaira(paid)}</p>
+              <p className="text-lg font-extrabold">
+                Balance {formatNaira(student.fee_balance)}
+              </p>
               <button
                 type="button"
                 disabled={student.fee_balance <= 0 || payingId === student.id}
                 onClick={() => void onPay(student)}
-                className="mt-3 h-12 w-full rounded-2xl bg-[#0D9488] font-semibold text-white shadow-sm transition-all hover:bg-teal-700 hover:shadow-md disabled:opacity-50"
+                className="tap mt-3 w-full rounded-2xl bg-[#0D9488] font-semibold text-white disabled:opacity-50"
               >
                 {payingId === student.id
-                  ? "Recording payment…"
+                  ? "Recording Paystack payment…"
                   : student.fee_balance <= 0
                     ? "Fees Cleared"
-                    : "Pay School Fees Online"}
+                    : "Pay with Paystack"}
               </button>
-              {paySuccess === student.id ? (
-                <p className="mt-2 text-center text-sm font-semibold text-[#0D9488]">
-                  Payment recorded. Balance updated.
-                </p>
-              ) : null}
             </section>
           </article>
         );
       })}
-    </div>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-center justify-between">
-      <dt className="text-muted">{label}</dt>
-      <dd className="font-semibold">{value}</dd>
     </div>
   );
 }
@@ -360,13 +305,17 @@ async function buildTimeline(student: Student): Promise<TimelineItem[]> {
     detail:
       log.action === "afternoon_pickup"
         ? `Picked up by ${log.picked_up_by || "authorized person"}`
-        : "School",
+        : log.picked_up_by || "School",
     tone: "teal" as const,
   }));
   const careItems = cares.map((log: CareLog) => ({
     id: `care-${log.id}`,
     at: log.created_at,
-    title: log.urgent ? "Sick-Bay Alert" : "Care Update",
+    title: log.urgent
+      ? "Sick-Bay Alert"
+      : log.category === "digest"
+        ? "Daily Care Digest"
+        : "Care Update",
     detail: log.action,
     tone: log.urgent ? ("coral" as const) : ("amber" as const),
   }));

@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 
 type Props = {
   onScan: (code: string) => void;
+  hint?: string;
 };
 
-export function QrScanner({ onScan }: Props) {
+export function QrScanner({ onScan, hint }: Props) {
   const regionId = "parentease-qr-reader";
   const started = useRef(false);
   const lastCode = useRef("");
@@ -45,13 +46,13 @@ export function QrScanner({ onScan }: Props) {
         started.current = true;
         if (!cancelled) {
           setCameraReady(true);
-          setStatus("Point the camera at a student QR badge");
+          setStatus(hint || "Point the camera at a student QR badge");
         }
       } catch {
         if (!cancelled) {
           setCameraReady(false);
           setStatus(
-            "Camera unavailable. Use Manual Student Lookup below to continue.",
+            "Camera unavailable. Tap a student card or use lookup to continue.",
           );
         }
       }
@@ -68,7 +69,7 @@ export function QrScanner({ onScan }: Props) {
           .catch(() => undefined);
       }
     };
-  }, []);
+  }, [hint]);
 
   return (
     <div className="overflow-hidden rounded-2xl border border-teal-200 bg-teal-50 shadow-sm transition-all hover:shadow-md">

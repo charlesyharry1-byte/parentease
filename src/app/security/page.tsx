@@ -1,0 +1,308 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useCallback, useMemo, useState } from "react";
+import { DoorOpen, ShieldCheck } from "lucide-react";
+import { LoadingState } from "@/components/LoadingState";
+import { RequireRole } from "@/components/RequireRole";
+import { CUSTODY, pickedUpStatus } from "@/lib/constants";
+import { useAuth } from "@/lib/auth-context";
+import { useData } from "@/lib/data-context";
+import { todayISODate } from "@/lib/format";
+import { tapHaptic } from "@/lib/session";
+import {
+  findStudentByPickupPass,
+  findStudentByQr,
+  isPickupPassValid,
+  verifyPickupOtp,
+} from "@/lib/store";
+import type { PickupPerson, Student } from "@/lib/types";
+import { morningCheckInMessage, pickupReleaseMessage } from "@/lib/whatsapp";
+
+const QrScanner = dynamic(
+  () => import("@/components/QrScanner").then((mod) => mod.QrScanner),
+  { ssr: false },
+);
+
+export default function SecurityPage() {
+  return (
+    <RequireRole roles={["gate"]}>
+      <SecurityModule />
+    </RequireRole>
+  );
+}
+
+function SecurityModule() {
+  const { session } = useAuth();
+  const { ready, students, recordCustody, showWhatsApp, notify } = useData();
+  const [selectedId, setSelectedId] = useState("");
+  const [pickupOpen, setPickupOpen] = useState(false);
+  const [otp, setOtp] = useState("");
+  const [passPin, setPassPin] = useState("");
+  const [pickupError, setPickupError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [pendingPass, setPendingPass] = useState<{
+    student: Student;
+    token: string;
+  } | null>(null);
+
+  const student = useMemo(
+    () => students.find((item) => item.id === selectedId) || null,
+    [students, selectedId],
+  );
+
+  const onScan = useCallback(
+    (code: string) => {
+      const passMatch = findStudentByPickupPass(students, code);
+      if (passMatch) {
+        setSelectedId(passMatch.student.id);
+        setPendingPass(passMatch);
+        setPickupOpen(true);
+        setPickupError(null);
+        return;
+      }
+      const match = findStudentByQr(students, code);
+      if (match) {
+        setSelectedId(match.id);
+        setPendingPass(null);
+        return;
+      }
+      notify("That QR code is not a student badge or pickup pass.", "error");
+    },
+    [students, notify],
+  );
+
+  async function walkIn(current: Student) {
+    tapHaptic();
+    setBusy(true);
+    try {
+      const result = await recordCustody({
+        student_id: current.id,
+        action: "walkin_checkin",
+        status: CUSTODY.checkedIn,
+        holder: session?.name || "Gate Security",
+      });
+      showWhatsApp({
+        toName: current.parent_name,
+        toPhone: current.parent_whatsapp,
+        title: "Walk-In Check-In",
+        message: morningCheckInMessage(current, result.log.created_at),
+      });
+    } catch {
+      // Toast is shown by the data layer.
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function releasePickup(current: Student, pickedUpBy: string) {
+    tapHaptic();
+    setBusy(true);
+    try {
+      const result = await recordCustody({
+        student_id: current.id,
+        action: "afternoon_pickup",
+        status: pickedUpStatus(pickedUpBy),
+        holder: pickedUpBy,
+      });
+      setPickupOpen(false);
+      setOtp("");
+      setPassPin("");
+      setPendingPass(null);
+      showWhatsApp({
+        toName: current.parent_name,
+        toPhone: current.parent_whatsapp,
+        title: "Pickup Release",
+        message: pickupReleaseMessage(current, result.log.created_at, pickedUpBy),
+      });
+    } catch {
+      // Toast is shown by the data layer.
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmOtp() {
+    if (!student) return;
+    setBusy(true);
+    setPickupError(null);
+    try {
+      const valid = await verifyPickupOtp(student.id, otp);
+      const passPinValid =
+        student.active_pickup_pass?.pin === otp.trim() &&
+        student.active_pickup_pass.valid_on === todayISODate();
+      if (!valid && !passPinValid) {
+        setPickupError("That 4-digit code does not match today’s pickup PIN.");
+        notify("Pickup OTP was not accepted.", "error");
+        return;
+      }
+      const name = student.active_pickup_pass?.name || `OTP pickup (${otp})`;
+      await releasePickup(student, name);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not check the pickup OTP.";
+      setPickupError(message);
+      notify(message, "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmPass() {
+    if (!pendingPass) return;
+    const live = students.find((item) => item.id === pendingPass.student.id);
+    if (!live || !isPickupPassValid(live, pendingPass.token, passPin || undefined)) {
+      setPickupError("This pickup pass is not valid for today.");
+      return;
+    }
+    if (passPin && live.active_pickup_pass?.pin !== passPin) {
+      setPickupError("The 4-digit pass PIN does not match.");
+      return;
+    }
+    await releasePickup(
+      live,
+      `${live.active_pickup_pass?.name} (${live.active_pickup_pass?.relationship})`,
+    );
+  }
+
+  if (!ready) return <LoadingState label="Opening gate security…" />;
+
+  return (
+    <div className="space-y-4">
+      <section className="rounded-[1.5rem] bg-gradient-to-br from-[#0D9488] to-[#3B0764] p-4 text-white shadow-md">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">
+          Gate Security
+        </p>
+        <h1 className="mt-1 text-2xl font-extrabold">Scan, check in, release</h1>
+        <p className="mt-1 text-sm text-white/80">
+          Scan a student badge or a parent pickup assistant QR pass.
+        </p>
+      </section>
+
+      <QrScanner
+        onScan={onScan}
+        hint="Scan a student badge or pickup assistant pass"
+      />
+
+      <label className="block space-y-1 rounded-[1.4rem] bg-white p-4 shadow-sm">
+        <span className="text-sm font-semibold">Manual Student Lookup</span>
+        <select
+          value={selectedId}
+          onChange={(e) => {
+            setSelectedId(e.target.value);
+            setPendingPass(null);
+          }}
+          className="field"
+        >
+          <option value="">Choose a student…</option>
+          {students.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.full_name} · {item.section}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      {student ? (
+        <section className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm">
+          <div>
+            <h2 className="text-2xl font-extrabold">{student.full_name}</h2>
+            <p className="mt-1 text-sm text-muted">
+              {student.section} · {student.custody_status}
+            </p>
+            <p className="text-sm text-muted">
+              Holder: {student.last_custody_holder || "Unknown"}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void walkIn(student)}
+            className="tap flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0D9488] text-base font-bold text-white disabled:opacity-60"
+          >
+            <ShieldCheck className="h-5 w-5" />
+            Walk-In Arrival · At School (Checked In)
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setPickupError(null);
+              setPickupOpen(true);
+            }}
+            className="tap flex w-full items-center justify-center gap-2 rounded-2xl bg-[#3B0764] text-base font-bold text-white disabled:opacity-60"
+          >
+            <DoorOpen className="h-5 w-5" />
+            Verify Afternoon Pickup
+          </button>
+        </section>
+      ) : null}
+
+      {pickupOpen && student ? (
+        <div className="fixed inset-0 z-40 flex items-end justify-center bg-[#3B0764]/60 p-3">
+          <div className="w-full max-w-md space-y-3 rounded-[1.5rem] bg-white p-4 shadow-md">
+            <h3 className="text-lg font-bold">Confirm pickup person</h3>
+            {pendingPass ? (
+              <div className="rounded-2xl bg-teal-50 p-3 text-sm text-teal-950">
+                Pickup pass scanned for {pendingPass.student.full_name}. Enter the
+                4-digit pass PIN to release.
+              </div>
+            ) : (
+              <p className="text-sm text-muted">
+                Scan a pickup pass, choose an approved guardian, or enter the 4-digit OTP.
+              </p>
+            )}
+            {student.authorized_pickups.map((person: PickupPerson) => (
+              <button
+                key={`${person.name}-${person.phone}`}
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void releasePickup(
+                    student,
+                    `${person.name}${person.relationship ? ` (${person.relationship})` : ""}`,
+                  )
+                }
+                className="tap w-full rounded-2xl bg-[#F5F3FF] px-4 text-left font-semibold text-[#3B0764]"
+              >
+                {person.name}
+                <span className="block text-xs font-medium text-muted">{person.phone}</span>
+              </button>
+            ))}
+            <input
+              value={pendingPass ? passPin : otp}
+              onChange={(e) => {
+                const value = e.target.value.replace(/\D/g, "").slice(0, 4);
+                if (pendingPass) setPassPin(value);
+                else setOtp(value);
+              }}
+              inputMode="numeric"
+              maxLength={4}
+              placeholder="4-digit PIN / OTP"
+              className="field text-center text-2xl tracking-[0.4em]"
+            />
+            {pickupError ? <p className="text-sm text-rose-600">{pickupError}</p> : null}
+            <button
+              type="button"
+              disabled={busy || (pendingPass ? passPin.length !== 4 : otp.length !== 4)}
+              onClick={() => void (pendingPass ? confirmPass() : confirmOtp())}
+              className="tap w-full rounded-2xl bg-[#3B0764] font-semibold text-white disabled:opacity-60"
+            >
+              {busy ? "Checking…" : "Release child"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPickupOpen(false);
+                setPendingPass(null);
+              }}
+              className="tap w-full rounded-2xl border border-slate-200 font-semibold"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

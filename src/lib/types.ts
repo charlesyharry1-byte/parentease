@@ -14,10 +14,23 @@ export const CARE_SECTIONS: Section[] = [
   "Lower Primary 1-3",
 ];
 
+export type StaffRole = "admin" | "gate" | "driver" | "teacher";
+export type AppRole = StaffRole | "parent";
+
 export type PickupPerson = {
   name: string;
   phone: string;
   relationship?: string;
+};
+
+export type PickupPass = {
+  name: string;
+  phone: string;
+  relationship: string;
+  pin: string;
+  token: string;
+  valid_on: string;
+  created_at: string;
 };
 
 export type Student = {
@@ -32,15 +45,25 @@ export type Student = {
   fee_balance: number;
   authorized_pickups: PickupPerson[];
   pickup_otp: string | null;
+  custody_status: string;
+  last_custody_holder: string | null;
+  last_custody_at: string | null;
+  active_pickup_pass: PickupPass | null;
   created_at: string;
 };
 
 export type ScanAction =
   | "morning_checkin"
   | "bus_boarding"
-  | "afternoon_pickup";
+  | "afternoon_pickup"
+  | "morning_bus_pickup"
+  | "bus_gate_handover"
+  | "walkin_checkin"
+  | "class_received"
+  | "afternoon_bus_boarding"
+  | "home_dropoff";
 
-export type PickupMethod = "authorized_person" | "otp";
+export type PickupMethod = "authorized_person" | "otp" | "pickup_pass";
 
 export type ScanLog = {
   id: string;
@@ -56,7 +79,8 @@ export type CareCategory =
   | "feeding"
   | "nap_hygiene"
   | "mood_learning"
-  | "health";
+  | "health"
+  | "digest";
 
 export type CareLog = {
   id: string;
@@ -71,6 +95,17 @@ export type CareLog = {
   created_at: string;
 };
 
+export type StaffAccount = {
+  id: string;
+  full_name: string;
+  email: string | null;
+  phone: string | null;
+  pin: string;
+  role: StaffRole;
+  bus_route: string | null;
+  created_at: string;
+};
+
 export type NewStudentInput = {
   full_name: string;
   section: Section;
@@ -80,6 +115,25 @@ export type NewStudentInput = {
   term_fee: number;
   fee_balance: number;
   authorized_pickups: PickupPerson[];
+};
+
+export type NewStaffInput = {
+  full_name: string;
+  email?: string;
+  phone?: string;
+  pin: string;
+  role: StaffRole;
+  bus_route?: string;
+};
+
+export type SessionUser = {
+  role: AppRole;
+  id: string;
+  name: string;
+  email?: string | null;
+  phone?: string | null;
+  bus_route?: string | null;
+  studentIds?: string[];
 };
 
 export type WhatsAppPreviewPayload = {

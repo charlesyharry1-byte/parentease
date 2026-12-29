@@ -53,7 +53,7 @@ export function WhatsAppPreview() {
           <button
             type="button"
             onClick={hideWhatsApp}
-            className="h-12 w-full rounded-2xl bg-teal text-base font-semibold text-white"
+            className="tap h-14 w-full rounded-2xl bg-teal text-base font-semibold text-white"
           >
             Done
           </button>

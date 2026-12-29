@@ -2,23 +2,35 @@
 
 Mobile-first school safety and care app for Nigerian private schools covering Crèche, Nursery, Primary, and Secondary.
 
-ParentEase helps proprietors, gate guards, bus minders, crèche caregivers, and parents manage:
+ParentEase is a role-based PWA-style desk for:
 
-- Student QR ID badges and gate / bus scans
-- Afternoon pickup with an authorized adult or a 4-digit parent OTP
-- Crèche and lower-class daily care logs
-- Term fee tracking with WhatsApp fee reminders
-- Instant WhatsApp parent alert previews
+- Staff PIN login and parent WhatsApp OTP login
+- End-to-end child custody handover across bus, gate, class, and pickup
+- Crèche care logs and daily WhatsApp digests
+- Parent-generated pickup assistant QR passes
+- Student QR ID badges and term fee tracking
 
 ## Views
 
 | Route | Who it is for |
 | --- | --- |
-| `/` | Landing / role cards |
-| `/admin` | Proprietor and admin dashboard |
-| `/scanner` | Gate guard and bus minder |
-| `/teacher` | Crèche and lower-class caregiver |
-| `/parent` | Parent portal (WhatsApp number lookup) |
+| `/` | Role login portal |
+| `/admin` | Proprietor control center |
+| `/security` | Gate security |
+| `/driver` | School bus driver |
+| `/teacher` | Crèche and class teacher |
+| `/parent` | Parent portal |
+
+## Demo logins
+
+| Role | Email | PIN |
+| --- | --- | --- |
+| School Admin | `admin@parentease.ng` | `1111` |
+| Gate Security | `gate@parentease.ng` | `2222` |
+| Bus Driver | `driver@parentease.ng` | `3333` |
+| Crèche Teacher | `creche@parentease.ng` | `4444` |
+
+Parents sign in with the WhatsApp number stored on the student record, then enter the 4-digit login code shown in the WhatsApp preview.
 
 ## Quick start
 
@@ -33,15 +45,15 @@ Open [http://localhost:3000](http://localhost:3000).
 
 1. Create a Supabase project.
 2. Copy `.env.local.example` to `.env.local` and paste your project URL and anon/publishable key.
-3. Confirm the live tables are `students`, `scan_logs`, and `care_logs`.
+3. Run `schema.sql` in the Supabase SQL editor so `staff_accounts` and the custody columns exist.
 4. Restart `npm run dev`.
 
-The app reads and writes those tables through `@supabase/supabase-js`. Student badges encode the student `id`, pickup adults are stored in `authorized_pickups`, and parent OTPs are stored in `pickup_otp`.
+The app reads and writes `students`, `scan_logs`, `care_logs`, and `staff_accounts` through `@supabase/supabase-js`.
 
 ## Stack
 
 - Next.js App Router
 - Tailwind CSS
 - Supabase (`@supabase/supabase-js`)
-- `qrcode.react` for student badges
+- `qrcode.react` for student badges and pickup passes
 - `html5-qrcode` for rear-camera scanning

@@ -1,115 +1,288 @@
-import Link from "next/link";
+"use client";
+
+import { FormEvent, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
-  ArrowRight,
+  Bus,
   GraduationCap,
+  KeyRound,
   LayoutDashboard,
-  ScanLine,
   ShieldCheck,
   Users,
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
-import { SCHOOL_NAME } from "@/lib/constants";
+import { DEMO_STAFF, PARENT_OTP_KEY, ROLE_HOME, SCHOOL_NAME } from "@/lib/constants";
+import { useAuth } from "@/lib/auth-context";
+import { useData } from "@/lib/data-context";
+import { generateOtp } from "@/lib/format";
+import { tapHaptic } from "@/lib/session";
+import { findStudentsByWhatsApp, loginParent, loginStaff } from "@/lib/store";
+import type { AppRole } from "@/lib/types";
+import { parentLoginOtpMessage } from "@/lib/whatsapp";
 
-const ROLES = [
+const ROLES: {
+  id: AppRole;
+  title: string;
+  copy: string;
+  icon: typeof Bus;
+}[] = [
   {
-    href: "/admin",
-    title: "Proprietor & Admin",
-    copy: "Enrol students, print QR badges, watch live activity, and send fee reminders.",
+    id: "admin",
+    title: "School Admin / Proprietor",
+    copy: "Email or phone + PIN",
     icon: LayoutDashboard,
-    tone: "bg-[#4C1D95] text-white",
-    chip: "School office",
   },
   {
-    href: "/scanner",
-    title: "Gate Guard & Bus Minder",
-    copy: "Scan a badge or pick a student, then tap check-in, bus boarding, or pickup release.",
-    icon: ScanLine,
-    tone: "bg-[#0D9488] text-white",
-    chip: "Gate & bus",
+    id: "gate",
+    title: "Gate Security",
+    copy: "Walk-in check-in and pickup release",
+    icon: ShieldCheck,
   },
   {
-    href: "/teacher",
-    title: "Crèche Caregiver",
-    copy: "One-tap feeding, nap, hygiene, and sick-bay logs with end-of-day WhatsApp digests.",
+    id: "driver",
+    title: "School Bus Driver",
+    copy: "Morning and afternoon custody scans",
+    icon: Bus,
+  },
+  {
+    id: "teacher",
+    title: "Crèche & Class Teacher",
+    copy: "Care logs and daily digests",
     icon: GraduationCap,
-    tone: "bg-[#F97316] text-white",
-    chip: "Daily care",
   },
   {
-    href: "/parent",
+    id: "parent",
     title: "Parent Portal",
-    copy: "No app install. Look up today with a WhatsApp number, generate a pickup OTP, and view fees.",
+    copy: "WhatsApp number + one-time code",
     icon: Users,
-    tone: "bg-indigo-600 text-white",
-    chip: "Family access",
   },
-] as const;
+];
 
-export default function HomePage() {
+export default function LoginPage() {
+  const router = useRouter();
+  const { login } = useAuth();
+  const { notify, showWhatsApp, students } = useData();
+  const [role, setRole] = useState<AppRole>("admin");
+  const [identifier, setIdentifier] = useState("");
+  const [pin, setPin] = useState("");
+  const [otp, setOtp] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const demoParentPhone = useMemo(
+    () => students[0]?.parent_whatsapp || "",
+    [students],
+  );
+
+  function fillDemo(nextRole: AppRole) {
+    tapHaptic();
+    setRole(nextRole);
+    setOtp("");
+    setOtpSent(false);
+    if (nextRole === "parent") {
+      setIdentifier(demoParentPhone);
+      setPin("");
+      return;
+    }
+    const demo = DEMO_STAFF.find((item) => item.role === nextRole);
+    setIdentifier(demo?.email || "");
+    setPin(demo?.pin || "");
+  }
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    tapHaptic();
+    setBusy(true);
+    try {
+      if (role === "parent") {
+        if (!otpSent) {
+          const matches = await findStudentsByWhatsApp(identifier);
+          if (matches.length === 0) {
+            throw new Error("No student is linked to that WhatsApp number.");
+          }
+          const code = generateOtp();
+          window.sessionStorage.setItem(
+            PARENT_OTP_KEY,
+            JSON.stringify({ phone: identifier, code }),
+          );
+          setOtpSent(true);
+          showWhatsApp({
+            toName: matches[0].parent_name,
+            toPhone: matches[0].parent_whatsapp,
+            title: "Parent Login Code",
+            message: parentLoginOtpMessage(code),
+          });
+          notify("Enter the 4-digit code from the WhatsApp preview.", "info");
+          return;
+        }
+        const saved = window.sessionStorage.getItem(PARENT_OTP_KEY);
+        const parsed = saved
+          ? (JSON.parse(saved) as { phone: string; code: string })
+          : null;
+        if (!parsed || parsed.code !== otp.trim()) {
+          throw new Error("That login code is not correct.");
+        }
+        const session = await loginParent(identifier);
+        login(session);
+        router.replace(ROLE_HOME.parent);
+        return;
+      }
+
+      const session = await loginStaff(identifier, pin);
+      if (session.role !== role) {
+        throw new Error("That account belongs to a different staff role.");
+      }
+      login(session);
+      router.replace(ROLE_HOME[session.role]);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not sign in.", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <div className="space-y-6">
-      <section className="overflow-hidden rounded-3xl bg-gradient-to-br from-[#2E1065] via-[#4C1D95] to-[#3B0764] px-5 py-9 text-center shadow-md sm:px-8 sm:py-12">
+    <div className="space-y-4">
+      <section className="overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-[#3B0764] via-[#4C1D95] to-[#0F766E] px-5 py-7 text-center shadow-md">
         <div className="flex justify-center">
-          <Logo framed="showcase" className="h-16 w-auto sm:h-20" preload />
+          <Logo framed="showcase" className="h-14 w-auto" preload />
         </div>
-        <p className="mt-5 text-xs font-semibold uppercase tracking-[0.22em] text-[#FDBA74]">
-          School Safety & Care
+        <p className="mt-4 text-[11px] font-semibold uppercase tracking-[0.22em] text-[#FDBA74]">
+          Secure school login
         </p>
-        <h1 className="mt-3 text-3xl font-extrabold leading-tight text-white sm:text-4xl">
-          Welcome to ParentEase
-        </h1>
-        <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-white/80 sm:text-base">
-          Calm mornings. Safe pickups. Informed parents. Choose a role to open
-          the live school dashboard for {SCHOOL_NAME}.
+        <h1 className="mt-2 text-2xl font-extrabold text-white">ParentEase</h1>
+        <p className="mt-2 text-sm leading-6 text-white/80">
+          Sign in to the live custody, care, and pickup desk for {SCHOOL_NAME}.
         </p>
-        <div className="mt-5 inline-flex items-center justify-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-sm text-teal-100">
-          <ShieldCheck className="h-4 w-4" />
-          {SCHOOL_NAME}
+      </section>
+
+      <section className="space-y-2">
+        <p className="px-1 text-xs font-semibold uppercase tracking-[0.16em] text-[#3B0764]">
+          Demo Role Fill
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {DEMO_STAFF.map((item) => (
+            <button
+              key={item.role}
+              type="button"
+              onClick={() => fillDemo(item.role)}
+              className="tap rounded-full bg-white px-3 text-xs font-semibold text-[#3B0764] shadow-sm ring-1 ring-[#3B0764]/10"
+            >
+              {item.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => fillDemo("parent")}
+            className="tap rounded-full bg-[#F97316] px-3 text-xs font-semibold text-white shadow-sm"
+          >
+            Parent
+          </button>
         </div>
       </section>
 
-      <section>
-        <div className="mb-3 flex items-end justify-between gap-3 px-1">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#4C1D95]">
-              Role selector
-            </p>
-            <h2 className="mt-1 text-xl font-extrabold text-ink">
-              Where would you like to go?
-            </h2>
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          {ROLES.map((role) => {
-            const Icon = role.icon;
-            return (
-              <Link
-                key={role.href}
-                href={role.href}
-                className="group rounded-2xl border border-white/70 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
+      <section className="grid gap-2">
+        {ROLES.map((item) => {
+          const Icon = item.icon;
+          const active = role === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                tapHaptic();
+                setRole(item.id);
+                setOtpSent(false);
+                setOtp("");
+              }}
+              className={`tap flex items-center gap-3 rounded-2xl px-4 text-left shadow-sm ${
+                active
+                  ? "bg-[#3B0764] text-white"
+                  : "bg-white text-ink ring-1 ring-white"
+              }`}
+            >
+              <span
+                className={`inline-flex h-11 w-11 items-center justify-center rounded-2xl ${
+                  active ? "bg-white/15" : "bg-[#F5F3FF] text-[#3B0764]"
+                }`}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <span
-                    className={`inline-flex h-12 w-12 items-center justify-center rounded-2xl ${role.tone}`}
-                  >
-                    <Icon className="h-6 w-6" />
-                  </span>
-                  <span className="rounded-full bg-[#F5F3FF] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-[#4C1D95]">
-                    {role.chip}
-                  </span>
-                </div>
-                <h3 className="mt-4 text-lg font-bold text-ink">{role.title}</h3>
-                <p className="mt-1 text-sm leading-6 text-muted">{role.copy}</p>
-                <p className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-[#4C1D95]">
-                  Open {role.title}
-                  <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
-                </p>
-              </Link>
-            );
-          })}
-        </div>
+                <Icon className="h-5 w-5" />
+              </span>
+              <span>
+                <span className="block text-sm font-bold">{item.title}</span>
+                <span className={`block text-xs ${active ? "text-white/75" : "text-muted"}`}>
+                  {item.copy}
+                </span>
+              </span>
+            </button>
+          );
+        })}
       </section>
+
+      <form onSubmit={onSubmit} className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm">
+        {role === "parent" ? (
+          <>
+            <label className="block space-y-1">
+              <span className="text-sm font-semibold">Parent WhatsApp Number</span>
+              <input
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                className="field"
+                placeholder="+2348012345678"
+                inputMode="tel"
+              />
+            </label>
+            {otpSent ? (
+              <label className="block space-y-1">
+                <span className="text-sm font-semibold">4-Digit Login Code</span>
+                <input
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                  className="field text-center text-2xl tracking-[0.4em]"
+                  inputMode="numeric"
+                  maxLength={4}
+                  placeholder="••••"
+                />
+              </label>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <label className="block space-y-1">
+              <span className="text-sm font-semibold">Email or Phone</span>
+              <input
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                className="field"
+                placeholder="admin@parentease.ng"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-sm font-semibold">4-Digit PIN</span>
+              <input
+                value={pin}
+                onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                className="field text-center text-2xl tracking-[0.4em]"
+                inputMode="numeric"
+                maxLength={4}
+                placeholder="••••"
+              />
+            </label>
+          </>
+        )}
+        <button
+          type="submit"
+          disabled={busy}
+          className="tap flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0D9488] text-base font-bold text-white shadow-sm disabled:opacity-60"
+        >
+          <KeyRound className="h-5 w-5" />
+          {busy
+            ? "Signing in…"
+            : role === "parent" && !otpSent
+              ? "Send Login Code"
+              : "Sign In"}
+        </button>
+      </form>
     </div>
   );
 }

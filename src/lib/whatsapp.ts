@@ -1,6 +1,6 @@
 import { SCHOOL_NAME, SCAN_ACTION_LABELS } from "./constants";
 import { formatDateTime, formatNaira, formatTime } from "./format";
-import type { CareLog, ScanLog, Student } from "./types";
+import type { CareLog, PickupPass, ScanLog, Student } from "./types";
 
 export function morningCheckInMessage(student: Student, at: string): string {
   return [
@@ -10,14 +10,18 @@ export function morningCheckInMessage(student: Student, at: string): string {
     ``,
     `📍 Main Gate`,
     `🕒 ${formatDateTime(at)}`,
-    `🏫 ${SCAN_ACTION_LABELS.morning_checkin}`,
+    `🏫 ${SCAN_ACTION_LABELS.walkin_checkin}`,
     `📚 ${student.section}`,
     ``,
     `— ${SCHOOL_NAME}`,
   ].join("\n");
 }
 
-export function busBoardingMessage(student: Student, at: string): string {
+export function busBoardingMessage(
+  student: Student,
+  at: string,
+  driverName?: string,
+): string {
   const route = student.bus_route || "School Bus";
   return [
     `ParentEase Alert 🚌`,
@@ -25,9 +29,67 @@ export function busBoardingMessage(student: Student, at: string): string {
     `${student.full_name} has boarded the school bus.`,
     ``,
     `📍 ${route}`,
+    driverName ? `👤 Driver: ${driverName}` : null,
     `🕒 ${formatDateTime(at)}`,
-    `🚌 ${SCAN_ACTION_LABELS.bus_boarding}`,
+    `🚌 Morning pickup · In Transit`,
     `📚 ${student.section}`,
+    ``,
+    `— ${SCHOOL_NAME}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+export function gateHandoverMessage(
+  student: Student,
+  at: string,
+  holder: string,
+): string {
+  return [
+    `ParentEase Alert ✅`,
+    ``,
+    `${student.full_name} has been handed over at the school gate.`,
+    ``,
+    `👤 From: ${holder}`,
+    `📍 Main Gate`,
+    `🕒 ${formatDateTime(at)}`,
+    `🏫 At School (Gate Handover)`,
+    `📚 ${student.section}`,
+    ``,
+    `— ${SCHOOL_NAME}`,
+  ].join("\n");
+}
+
+export function afternoonBusMessage(
+  student: Student,
+  at: string,
+  driverName: string,
+): string {
+  return [
+    `ParentEase Alert 🚌`,
+    ``,
+    `${student.full_name} has boarded the afternoon school bus.`,
+    ``,
+    `👤 Driver: ${driverName}`,
+    `📍 ${student.bus_route || "School Bus"}`,
+    `🕒 ${formatDateTime(at)}`,
+    ``,
+    `— ${SCHOOL_NAME}`,
+  ].join("\n");
+}
+
+export function homeDropOffMessage(
+  student: Student,
+  at: string,
+  driverName: string,
+): string {
+  return [
+    `ParentEase Alert 🏠`,
+    ``,
+    `${student.full_name} has been dropped off at home.`,
+    ``,
+    `👤 Driver: ${driverName}`,
+    `🕒 ${formatDateTime(at)}`,
     ``,
     `— ${SCHOOL_NAME}`,
   ].join("\n");
@@ -49,6 +111,22 @@ export function pickupReleaseMessage(
     `📚 ${student.section}`,
     ``,
     `Please keep this message for your records.`,
+    ``,
+    `— ${SCHOOL_NAME}`,
+  ].join("\n");
+}
+
+export function pickupPassMessage(student: Student, pass: PickupPass): string {
+  return [
+    `ParentEase Pickup Assistant Pass`,
+    ``,
+    `${pass.name} (${pass.relationship}) is authorized to collect ${student.full_name} today.`,
+    ``,
+    `📱 Phone: ${pass.phone}`,
+    `🔐 Gate PIN: ${pass.pin}`,
+    `📅 Valid: ${pass.valid_on} only`,
+    ``,
+    `Show the QR pass at the school gate.`,
     ``,
     `— ${SCHOOL_NAME}`,
   ].join("\n");
@@ -117,6 +195,7 @@ export function endOfDayDigestMessage(
   logs: CareLog[],
 ): string {
   const lines = logs
+    .filter((log) => log.category !== "digest")
     .slice()
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
     .map((log) => {
@@ -124,11 +203,12 @@ export function endOfDayDigestMessage(
     });
 
   return [
-    `ParentEase End-of-Day Digest 🌙`,
+    `ParentEase Daily Care Digest 🌙`,
     ``,
     `Dear ${student.parent_name},`,
     ``,
     `Here is ${student.full_name}'s care summary for today (${student.section}):`,
+    `Current custody: ${student.custody_status}`,
     ``,
     lines.length ? lines.join("\n") : "No care logs were recorded today.",
     ``,
@@ -137,15 +217,47 @@ export function endOfDayDigestMessage(
   ].join("\n");
 }
 
+export function parentLoginOtpMessage(otp: string): string {
+  return [
+    `ParentEase Parent Login`,
+    ``,
+    `Your one-time login code is ${otp}.`,
+    `This code expires after you sign in.`,
+    ``,
+    `— ${SCHOOL_NAME}`,
+  ].join("\n");
+}
+
 export function scanMessage(
   student: Student,
   log: Pick<ScanLog, "action" | "created_at" | "picked_up_by">,
 ): string {
-  if (log.action === "morning_checkin") {
+  if (log.action === "morning_checkin" || log.action === "walkin_checkin") {
     return morningCheckInMessage(student, log.created_at);
   }
-  if (log.action === "bus_boarding") {
-    return busBoardingMessage(student, log.created_at);
+  if (log.action === "bus_boarding" || log.action === "morning_bus_pickup") {
+    return busBoardingMessage(student, log.created_at, log.picked_up_by || undefined);
+  }
+  if (log.action === "bus_gate_handover") {
+    return gateHandoverMessage(
+      student,
+      log.created_at,
+      log.picked_up_by || "School Bus Driver",
+    );
+  }
+  if (log.action === "afternoon_bus_boarding") {
+    return afternoonBusMessage(
+      student,
+      log.created_at,
+      log.picked_up_by || "School Bus Driver",
+    );
+  }
+  if (log.action === "home_dropoff") {
+    return homeDropOffMessage(
+      student,
+      log.created_at,
+      log.picked_up_by || "School Bus Driver",
+    );
   }
   return pickupReleaseMessage(
     student,

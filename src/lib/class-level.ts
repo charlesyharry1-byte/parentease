@@ -18,9 +18,37 @@ export const CLASS_BAND_TABS: { id: ClassBand; label: string; copy: string }[] =
   },
 ];
 
+function normalizeClassName(section: Section): string {
+  return String(section ?? "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
 export function classBand(section: Section): ClassBand {
-  if (section === "Crèche" || section === "Nursery 1-2") return "creche";
-  if (section === "Secondary") return "secondary";
+  const value = normalizeClassName(section);
+  if (
+    value === "creche" ||
+    value.startsWith("nursery") ||
+    value.includes("playgroup") ||
+    value.includes("pre-nursery") ||
+    value.includes("prenursery") ||
+    value.includes("kindergarten") ||
+    value === "kg" ||
+    value.startsWith("kg ")
+  ) {
+    return "creche";
+  }
+  if (
+    value === "secondary" ||
+    value.startsWith("jss") ||
+    value.startsWith("ss") ||
+    value.includes("junior secondary") ||
+    value.includes("senior secondary")
+  ) {
+    return "secondary";
+  }
   return "primary";
 }
 
@@ -31,7 +59,12 @@ export function sectionsForBand(band: ClassBand): Section[] {
 }
 
 export function isSelfDismissEligible(section: Section): boolean {
-  return section === "Upper Primary" || section === "Secondary";
+  if (section === "Upper Primary" || section === "Secondary") return true;
+  const value = normalizeClassName(section);
+  if (classBand(section) === "secondary") return true;
+  return /(?:upper\s+primary|primary\s*[4-6]|basic\s*[4-6]|grade\s*[4-6])/.test(
+    value,
+  );
 }
 
 export function canSelfDismissAtGate(student: Student): boolean {

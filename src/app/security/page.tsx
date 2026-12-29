@@ -6,7 +6,7 @@ import { DoorOpen } from "lucide-react";
 import { EntranceReceiveScanner } from "@/components/EntranceReceiveScanner";
 import { LoadingState } from "@/components/LoadingState";
 import { RequireRole } from "@/components/RequireRole";
-import { canSelfDismissAtGate } from "@/lib/class-level";
+import { canSelfDismissAtGate, isSelfDismissEligible } from "@/lib/class-level";
 import { pickedUpStatus } from "@/lib/constants";
 import { useData } from "@/lib/data-context";
 import { todayISODate } from "@/lib/format";
@@ -247,7 +247,7 @@ function SecurityModule() {
               <p className="mt-2 inline-flex rounded-full bg-emerald-500 px-3 py-1 text-xs font-bold text-white">
                 Approved for Self-Dismissal
               </p>
-            ) : student.section === "Secondary" || student.section === "Upper Primary" ? (
+            ) : isSelfDismissEligible(student.section) ? (
               <p className="mt-2 text-xs font-semibold text-muted">
                 Closing-time exit still needs a guardian or parent OTP.
               </p>

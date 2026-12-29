@@ -10,7 +10,6 @@ import {
   CLASS_BAND_TABS,
   classBand,
   classBandLabel,
-  sectionsForBand,
 } from "@/lib/class-level";
 import {
   BATCH_CARE_ACTIONS,
@@ -85,7 +84,7 @@ function TeacherModule() {
 
   const classStudents = useMemo(
     () =>
-      students.filter((student) => sectionsForBand(band).includes(student.section)),
+      students.filter((student) => classBand(student.section) === band),
     [students, band],
   );
   const presentStudents = useMemo(

@@ -4,6 +4,7 @@ import { deriveCustodyFromScans } from "./custody";
 import { todayISODate } from "./format";
 import type { SchoolProfile } from "./school-profile";
 import type {
+  BulkStudentInput,
   BusTrip,
   CareLog,
   NewStaffInput,
@@ -67,6 +68,19 @@ export async function addStudent(input: NewStudentInput): Promise<Student> {
     body: JSON.stringify(input),
   });
   return data.student;
+}
+
+export async function addStudentsBulk(
+  students: BulkStudentInput[],
+): Promise<Student[]> {
+  const data = await apiRequest<{ students: Student[]; imported: number }>(
+    "/api/admin/students/bulk",
+    {
+      method: "POST",
+      body: JSON.stringify({ students }),
+    },
+  );
+  return data.students;
 }
 
 export async function addStaff(input: NewStaffInput): Promise<StaffAccount> {

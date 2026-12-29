@@ -9,6 +9,7 @@ ParentEase is a role-based PWA-style desk for:
 - Crèche care logs and daily WhatsApp digests
 - Parent-generated pickup assistant QR passes
 - Student QR ID badges and term fee tracking
+- CSV / Excel bulk student import and batch QR badge printing
 
 ## Views
 
@@ -59,5 +60,6 @@ On Vercel, set `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `AUT
 - Supabase (`@supabase/supabase-js`) on the server
 - `jose` signed HttpOnly session cookies
 - `qrcode.react` for student badges and pickup passes
+- `papaparse` and `xlsx` for CSV / Excel student bulk import
 - `html5-qrcode` for rear-camera scanning
 - Leaflet and OpenStreetMap for custody-locked live bus tracking

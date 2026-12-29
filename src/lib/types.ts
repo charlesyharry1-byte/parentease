@@ -6,7 +6,8 @@ export const SECTIONS = [
   "Secondary",
 ] as const;
 
-export type Section = (typeof SECTIONS)[number];
+export type KnownSection = (typeof SECTIONS)[number];
+export type Section = KnownSection | (string & {});
 
 export const CARE_SECTIONS: Section[] = [
   "Crèche",
@@ -135,6 +136,19 @@ export type NewStudentInput = {
   term_fee: number;
   fee_balance: number;
   authorized_pickups: PickupPerson[];
+};
+
+export type BulkStudentInput = {
+  full_name: string;
+  class_section: string;
+  bus_route?: string;
+  parent_name: string;
+  parent_whatsapp: string;
+  term_fee?: number;
+  fee_balance?: number;
+  authorized_pickup_name?: string;
+  authorized_pickup_phone?: string;
+  can_self_dismiss?: boolean;
 };
 
 export type NewStaffInput = {

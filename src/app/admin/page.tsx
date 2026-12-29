@@ -1,7 +1,9 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Building2, Plus, QrCode, Send, Trash2, Users } from "lucide-react";
+import { Building2, Plus, Printer, QrCode, Send, Trash2, Users } from "lucide-react";
+import { BatchBadgePrintModal } from "@/components/BatchBadgePrintModal";
+import { BulkStudentImport } from "@/components/BulkStudentImport";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
 import { RequireRole } from "@/components/RequireRole";
@@ -53,6 +55,8 @@ function AdminModule() {
     refresh,
   } = useData();
   const [badgeStudent, setBadgeStudent] = useState<Student | null>(null);
+  const [batchPrintOpen, setBatchPrintOpen] = useState(false);
+  const [rosterSection, setRosterSection] = useState("all");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [fullName, setFullName] = useState("");
@@ -76,6 +80,20 @@ function AdminModule() {
   }, [ready, refresh]);
 
   const outstanding = students.filter((student) => student.fee_balance > 0);
+  const rosterSections = useMemo(
+    () =>
+      Array.from(new Set(students.map((student) => student.section).filter(Boolean))).sort(
+        (a, b) => a.localeCompare(b),
+      ),
+    [students],
+  );
+  const rosterStudents = useMemo(
+    () =>
+      rosterSection === "all"
+        ? students
+        : students.filter((student) => student.section === rosterSection),
+    [rosterSection, students],
+  );
   const stats = useMemo(
     () => schoolDayStats(students, scanLogs, careLogs),
     [students, scanLogs, careLogs],
@@ -181,18 +199,54 @@ function AdminModule() {
         onSave={updateSchoolProfile}
       />
 
+      <BulkStudentImport />
+
       <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
       <section className="space-y-3">
-        <h2 className="text-lg font-bold">Student Roster</h2>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="text-lg font-bold">Student Roster</h2>
+          <button
+            type="button"
+            disabled={students.length === 0}
+            onClick={() => {
+              tapHaptic();
+              setBatchPrintOpen(true);
+            }}
+            className="tap inline-flex items-center justify-center gap-2 rounded-2xl bg-[#3B0764] px-4 text-sm font-semibold text-white disabled:opacity-60"
+          >
+            <Printer className="h-4 w-4" />
+            Batch Print QR Badges
+          </button>
+        </div>
+        {students.length > 0 ? (
+          <select
+            value={rosterSection}
+            onChange={(event) => setRosterSection(event.target.value)}
+            className="field"
+          >
+            <option value="all">All Students</option>
+            {rosterSections.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        ) : null}
         {students.length === 0 ? (
           <EmptyState
             icon={Users}
             title="No students enrolled yet"
-            copy="Add a child below to start the custody chain."
+            copy="Add a child below or bulk-import a CSV / Excel register."
+          />
+        ) : rosterStudents.length === 0 ? (
+          <EmptyState
+            icon={Users}
+            title="No students in this class"
+            copy="Choose another class or All Students to see the roster."
           />
         ) : (
           <div className="grid gap-3">
-          {students.map((student) => (
+          {rosterStudents.map((student) => (
             <article key={student.id} className="rounded-[1.4rem] bg-white p-4 shadow-sm">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -419,6 +473,12 @@ function AdminModule() {
 
       {badgeStudent ? (
         <StudentBadgeModal student={badgeStudent} onClose={() => setBadgeStudent(null)} />
+      ) : null}
+      {batchPrintOpen ? (
+        <BatchBadgePrintModal
+          students={rosterSection === "all" ? students : rosterStudents}
+          onClose={() => setBatchPrintOpen(false)}
+        />
       ) : null}
     </div>
   );

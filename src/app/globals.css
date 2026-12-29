@@ -132,6 +132,11 @@ textarea {
 }
 
 @media print {
+  @page {
+    size: A4;
+    margin: 8mm;
+  }
+
   body {
     background: white !important;
   }
@@ -151,5 +156,33 @@ textarea {
     inset: 0;
     background: white;
     padding: 24px;
+  }
+
+  body.printing-batch-badges > *:not(#print-batch-badges) {
+    display: none !important;
+  }
+
+  body.printing-batch-badges #print-badge {
+    display: none !important;
+  }
+
+  body.printing-batch-badges #print-batch-badges {
+    display: block !important;
+    position: static;
+    background: white;
+    padding: 0;
+  }
+
+  .badge-print-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5mm;
+  }
+
+  .badge-print-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    min-height: 66mm;
+    box-shadow: none !important;
   }
 }

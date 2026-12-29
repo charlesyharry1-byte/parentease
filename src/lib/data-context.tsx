@@ -22,6 +22,7 @@ import {
   addCareLogs,
   addStaff,
   addStudent,
+  addStudentsBulk,
   applyDerivedCustody,
   createPickupPass,
   deleteStaff,
@@ -34,6 +35,7 @@ import {
   transferCustody,
 } from "./store";
 import type {
+  BulkStudentInput,
   CareLog,
   NewStaffInput,
   NewStudentInput,
@@ -62,6 +64,7 @@ type DataContextValue = {
   notify: (message: string, tone?: ToastTone, durationMs?: number) => void;
   dismissToast: (id: string) => void;
   createStudent: (input: NewStudentInput) => Promise<Student>;
+  createStudentsBulk: (students: BulkStudentInput[]) => Promise<Student[]>;
   createStaff: (input: NewStaffInput) => Promise<StaffAccount>;
   removeStaff: (id: string) => Promise<void>;
   recordCustody: (
@@ -226,6 +229,23 @@ export function DataProvider({ children }: { children: ReactNode }) {
           await refresh();
           notify(`${student.full_name} was saved to the student register.`, "success");
           return student;
+        } catch (err) {
+          const message = friendlyError(err);
+          notify(message, "error");
+          throw new Error(message);
+        }
+      },
+      createStudentsBulk: async (students) => {
+        try {
+          const imported = await addStudentsBulk(students);
+          await refresh();
+          notify(
+            imported.length === 1
+              ? "1 student was imported to the register."
+              : `${imported.length} students were imported to the register.`,
+            "success",
+          );
+          return imported;
         } catch (err) {
           const message = friendlyError(err);
           notify(message, "error");

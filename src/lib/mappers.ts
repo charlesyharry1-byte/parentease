@@ -88,9 +88,11 @@ const SCAN_ACTIONS: ScanAction[] = [
 ];
 
 function asSection(value: string): Section {
-  return (SECTIONS as readonly string[]).includes(value)
-    ? (value as Section)
-    : "Crèche";
+  const trimmed = value.trim();
+  if (!trimmed) return "Crèche";
+  return (SECTIONS as readonly string[]).includes(trimmed)
+    ? (trimmed as Section)
+    : trimmed;
 }
 
 function staffField(row: StaffRow, keys: string[]): string | null {

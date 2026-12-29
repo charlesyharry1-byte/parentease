@@ -43,6 +43,7 @@ import type {
   AppRole,
   BusTrip,
   CareLog,
+  BulkStudentInput,
   NewStaffInput,
   NewStudentInput,
   PickupPass,
@@ -244,6 +245,84 @@ export async function addStudent(
     .single();
   if (fallback.error) raise(fallback.error);
   return mapStudent(fallback.data as StudentRow);
+}
+
+function bulkStudentPayload(
+  schoolId: string,
+  input: BulkStudentInput,
+): Record<string, unknown> {
+  const pickupName = input.authorized_pickup_name?.trim() || "";
+  const pickupPhone = input.authorized_pickup_phone
+    ? normalizePhone(input.authorized_pickup_phone)
+    : "";
+  const now = new Date().toISOString();
+  return {
+    school_id: schoolId,
+    full_name: input.full_name.trim(),
+    class_section: input.class_section.trim(),
+    bus_route: input.bus_route?.trim() || null,
+    parent_name: input.parent_name.trim(),
+    parent_whatsapp: normalizePhone(input.parent_whatsapp),
+    term_fee: Number(input.term_fee) || 0,
+    fee_balance: Number(input.fee_balance) || 0,
+    authorized_pickups: pickupName
+      ? [{ name: pickupName, phone: pickupPhone }]
+      : [],
+    pickup_otp: generateOtp(),
+    custody_status: CUSTODY.home,
+    last_custody_holder: "Parent / Home",
+    last_custody_at: now,
+    last_custody_time: now,
+    active_pickup_pass: null,
+    can_self_dismiss: Boolean(input.can_self_dismiss),
+  };
+}
+
+export async function addStudentsBulk(
+  session: SessionPayload,
+  inputs: BulkStudentInput[],
+): Promise<Student[]> {
+  const schoolId = session.schoolId?.trim();
+  if (!schoolId) {
+    throw new Error("Cannot save students without a school_id.");
+  }
+  if (inputs.length === 0) {
+    throw new Error("Add at least one student to import.");
+  }
+
+  const payloads = inputs.map((input) => bulkStudentPayload(schoolId, input));
+  const supabase = getSupabaseServer();
+  const first = await supabase.from("students").insert(payloads).select("*");
+  if (!first.error) {
+    return ((first.data ?? []) as StudentRow[]).map(mapStudent);
+  }
+  if (!missingColumn(first.error.message)) raise(first.error);
+
+  const retryPayloads = payloads.map((payload) => {
+    const next = { ...payload };
+    if (/last_custody_at/i.test(first.error.message)) delete next.last_custody_at;
+    if (/last_custody_time/i.test(first.error.message)) delete next.last_custody_time;
+    return next;
+  });
+  const retry = await supabase.from("students").insert(retryPayloads).select("*");
+  if (!retry.error) {
+    return ((retry.data ?? []) as StudentRow[]).map(mapStudent);
+  }
+  if (!missingColumn(retry.error.message)) raise(retry.error);
+
+  const fallbackPayloads = retryPayloads.map((payload) => {
+    const next = { ...payload };
+    delete next.custody_status;
+    delete next.last_custody_holder;
+    delete next.last_custody_at;
+    delete next.last_custody_time;
+    delete next.active_pickup_pass;
+    delete next.can_self_dismiss;
+    return next;
+  });
+  const fallback = await supabase.from("students").insert(fallbackPayloads).select("*");
+  if (fallback.error) raise(fallback.error);
+  return ((fallback.data ?? []) as StudentRow[]).map(mapStudent);
 }
 
 export async function updateStudentForSession(

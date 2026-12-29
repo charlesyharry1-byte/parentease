@@ -7,6 +7,7 @@ export async function apiRequest<T>(
   const response = await fetch(path, {
     credentials: "include",
     ...init,
+    cache: "no-store",
     headers: {
       "Content-Type": "application/json",
       ...(init?.headers ?? {}),

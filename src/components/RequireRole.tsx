@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { LoadingState } from "./LoadingState";
 import { ROLE_HOME } from "@/lib/constants";
+import { requiredRoleForPath } from "@/lib/auth-token";
 import { useAuth } from "@/lib/auth-context";
 import type { AppRole } from "@/lib/types";
 
@@ -16,12 +17,8 @@ export function RequireRole({
 }) {
   const { session, ready } = useAuth();
   const router = useRouter();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setMounted(true), 0);
-    return () => window.clearTimeout(timer);
-  }, []);
+  const pathname = usePathname();
+  const expectedRole = requiredRoleForPath(pathname);
 
   useEffect(() => {
     if (!ready) return;
@@ -29,12 +26,12 @@ export function RequireRole({
       router.replace("/");
       return;
     }
-    if (!roles.includes(session.role)) {
+    if (!roles.includes(session.role) || (expectedRole && session.role !== expectedRole)) {
       router.replace(ROLE_HOME[session.role]);
     }
-  }, [ready, session, roles, router]);
+  }, [ready, session, roles, router, expectedRole]);
 
-  if (!mounted || !ready || !session || !roles.includes(session.role)) {
+  if (!ready || !session || !roles.includes(session.role)) {
     return <LoadingState label="Checking your ParentEase role…" />;
   }
 

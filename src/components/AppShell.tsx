@@ -6,32 +6,30 @@ import { useEffect, useState } from "react";
 import {
   Bus,
   GraduationCap,
-  LayoutDashboard,
   LogOut,
   ScanLine,
-  ShieldCheck,
-  Users,
 } from "lucide-react";
 import { ParentEaseLogo } from "./ParentEaseLogo";
 import { ToastHost } from "./ToastHost";
 import { WhatsAppPreview } from "./WhatsAppPreview";
 import { ROLE_HOME, ROLE_LABELS } from "@/lib/constants";
+import { requiredRoleForPath } from "@/lib/auth-token";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/data-context";
 import { schoolDisplayLine } from "@/lib/school-profile";
 import type { AppRole } from "@/lib/types";
 
 const NAV: Record<AppRole, { href: string; label: string; icon: typeof Bus }[]> = {
-  admin: [
-    { href: "/admin", label: "Control", icon: LayoutDashboard },
-    { href: "/admin#students", label: "Students", icon: Users },
-    { href: "/admin#staff", label: "Staff", icon: ShieldCheck },
-  ],
+  admin: [],
   gate: [{ href: "/security", label: "Gate", icon: ScanLine }],
   driver: [{ href: "/driver", label: "Bus Route", icon: Bus }],
   teacher: [{ href: "/teacher", label: "Class", icon: GraduationCap }],
-  parent: [{ href: "/parent", label: "My Child", icon: Users }],
+  parent: [],
 };
+
+function isModulePath(pathname: string) {
+  return Boolean(requiredRoleForPath(pathname));
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -40,6 +38,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { error, ready, loading, refresh, schoolProfile } = useData();
   const isLogin = pathname === "/";
   const [mounted, setMounted] = useState(false);
+  const expectedRole = requiredRoleForPath(pathname);
+  const moduleLayoutOwnsNav = session?.role === "admin" || session?.role === "parent";
 
   useEffect(() => {
     const timer = window.setTimeout(() => setMounted(true), 0);
@@ -54,16 +54,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
     if (session && isLogin) {
       router.replace(ROLE_HOME[session.role]);
+      return;
     }
-  }, [authReady, session, isLogin, router]);
+    if (session && expectedRole && session.role !== expectedRole) {
+      router.replace(ROLE_HOME[session.role]);
+    }
+  }, [authReady, session, isLogin, router, expectedRole]);
 
   useEffect(() => {
     if (!ready) return;
     void refresh({ silent: true });
   }, [pathname, ready, refresh, session?.role]);
 
-  const signedIn = Boolean(mounted && authReady && session);
-  const nav = signedIn && session ? NAV[session.role] : [];
+  const sessionReady = Boolean(mounted && authReady);
+  const signedIn = Boolean(sessionReady && session);
+  const roleMatchesRoute = Boolean(
+    session && (!expectedRole || session.role === expectedRole),
+  );
+  const nav = signedIn && session && roleMatchesRoute ? NAV[session.role] : [];
+  const showModule = Boolean(
+    isLogin || (sessionReady && session && roleMatchesRoute),
+  );
 
   function handleLogout() {
     void logout().finally(() => {
@@ -71,13 +82,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     });
   }
 
-  if (!mounted) {
+  if (!mounted || (!isLogin && !authReady) || (isModulePath(pathname) && !showModule)) {
     return <div className="min-h-dvh bg-[#F8F5FF]" />;
   }
 
   return (
     <div className="min-h-dvh bg-[#F8F5FF] text-ink lg:bg-[#F4F0FF]">
-      {signedIn && session ? (
+      {signedIn && session && !moduleLayoutOwnsNav ? (
         <aside className="no-print fixed inset-y-0 left-0 z-40 hidden w-64 flex-col bg-gradient-to-b from-[#2E1065] to-[#4C1D95] px-5 py-6 text-white lg:flex">
           <Link href={ROLE_HOME[session.role]} className="inline-flex items-center">
             <ParentEaseLogo variant="neutral" />
@@ -92,7 +103,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <nav className="mt-8 flex flex-1 flex-col gap-1">
             {nav.map((item) => {
               const Icon = item.icon;
-              const active = pathname.startsWith(item.href.split("#")[0]);
+              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
               return (
                 <Link
                   key={item.href}
@@ -118,7 +129,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </aside>
       ) : null}
 
-      <div className={`flex min-h-dvh flex-col ${signedIn ? "lg:pl-64" : ""}`}>
+      <div
+        className={`flex min-h-dvh flex-col ${
+          signedIn && !moduleLayoutOwnsNav ? "lg:pl-64" : ""
+        }`}
+      >
         <header className="no-print sticky top-0 z-30 bg-gradient-to-r from-[#2E1065] to-[#4C1D95] px-4 py-3 text-white lg:hidden">
           <div className="flex items-center justify-between gap-3">
             <Link href={signedIn && session ? ROLE_HOME[session.role] : "/"} className="flex items-center">
@@ -158,22 +173,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <header className="no-print sticky top-0 z-20 hidden border-b border-[#3B0764]/10 bg-white/90 px-6 py-4 backdrop-blur-xl lg:block">
           <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4">
             {signedIn && session ? (
-              <div>
-                <p className="text-sm font-semibold text-[#3B0764]">
-                  {ROLE_LABELS[session.role]} · {session.name}
-                </p>
-                <p className="text-xs font-semibold text-[#0F766E]">
-                  {schoolDisplayLine(schoolProfile)}
-                </p>
+              <div className="flex items-center gap-4">
+                {moduleLayoutOwnsNav ? (
+                  <Link href={ROLE_HOME[session.role]} className="inline-flex items-center">
+                    <ParentEaseLogo variant="default" />
+                  </Link>
+                ) : null}
+                <div>
+                  <p className="text-sm font-semibold text-[#3B0764]">
+                    {ROLE_LABELS[session.role]} · {session.name}
+                  </p>
+                  <p className="text-xs font-semibold text-[#0F766E]">
+                    {schoolDisplayLine(schoolProfile)}
+                  </p>
+                </div>
               </div>
             ) : (
               <Link href="/" className="inline-flex items-center">
                 <ParentEaseLogo variant="default" />
               </Link>
             )}
-            <span className="rounded-full bg-[#0D9488] px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-white">
-              {loading ? "Syncing" : "Live desk"}
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="rounded-full bg-[#0D9488] px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-white">
+                {loading ? "Syncing" : "Live desk"}
+              </span>
+              {signedIn && moduleLayoutOwnsNav ? (
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-2 rounded-2xl bg-[#3B0764] px-3 py-2 text-sm font-semibold text-white"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Switch Role
+                </button>
+              ) : null}
+            </div>
           </div>
         </header>
 
@@ -196,7 +230,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             signedIn ? "safe-bottom lg:pb-8" : "pb-8"
           }`}
         >
-          <div className="mx-auto w-full max-w-7xl">{children}</div>
+          <div className="mx-auto w-full max-w-7xl">{showModule ? children : null}</div>
         </main>
       </div>
 
@@ -208,7 +242,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             {nav.map((item) => {
               const Icon = item.icon;
-              const active = pathname.startsWith(item.href.split("#")[0]);
+              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
               return (
                 <Link
                   key={item.href}

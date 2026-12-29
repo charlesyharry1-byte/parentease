@@ -123,6 +123,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [whatsapp, setWhatsapp] = useState<WhatsAppPreviewPayload | null>(null);
   const asParent = session?.role === "parent";
+  const sessionId = session?.id ?? null;
+  const sessionRole = session?.role ?? null;
 
   const notify = useCallback((message: string, tone: ToastTone = "info", durationMs = 4200) => {
     const id = crypto.randomUUID();
@@ -177,10 +179,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!authReady) return;
     const timer = window.setTimeout(() => {
+      setStudents([]);
+      setScanLogs([]);
+      setCareLogs([]);
+      setStaff([]);
+      setReady(false);
       void refresh();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [authReady, refresh]);
+  }, [authReady, refresh, sessionId, sessionRole]);
 
   useEffect(() => {
     const syncLive = () => {

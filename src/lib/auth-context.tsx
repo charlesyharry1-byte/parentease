@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { usePathname } from "next/navigation";
 import { ROLE_HOME } from "./constants";
 import { logoutWithApi, readServerSession } from "./store";
 import type { AppRole, SessionUser } from "./types";
@@ -25,23 +26,77 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [session, setSession] = useState<SessionUser | null>(null);
   const [ready, setReady] = useState(false);
 
+  const resolveSession = useCallback(async () => {
+    try {
+      const next = await readServerSession();
+      setSession((prev) => {
+        if (
+          prev &&
+          next &&
+          prev.id === next.id &&
+          prev.role === next.role &&
+          prev.schoolId === next.schoolId
+        ) {
+          return prev;
+        }
+        return next;
+      });
+      setReady(true);
+      return next;
+    } catch {
+      setReady(true);
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-    void readServerSession().then((next) => {
-      if (cancelled) return;
-      setSession(next);
-      setReady(true);
-    });
+    void readServerSession()
+      .then((next) => {
+        if (cancelled) return;
+        setSession((prev) => {
+          if (
+            prev &&
+            next &&
+            prev.id === next.id &&
+            prev.role === next.role &&
+            prev.schoolId === next.schoolId
+          ) {
+            return prev;
+          }
+          return next;
+        });
+        setReady(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setReady(true);
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [pathname]);
+
+  useEffect(() => {
+    const sync = () => {
+      if (document.visibilityState === "hidden") return;
+      void resolveSession();
+    };
+    window.addEventListener("focus", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.removeEventListener("focus", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [resolveSession]);
 
   const login = useCallback((next: SessionUser) => {
     setSession(next);
+    setReady(true);
   }, []);
 
   const logout = useCallback(async () => {
@@ -49,17 +104,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await logoutWithApi();
     } finally {
       setSession(null);
+      setReady(true);
     }
   }, []);
 
   const value = useMemo<AuthContextValue>(
     () => ({
-      session,
+      session: ready ? session : null,
       ready,
       login,
       logout,
-      homePath: session ? ROLE_HOME[session.role] : "/",
-      canAccess: (roles) => Boolean(session && roles.includes(session.role)),
+      homePath: ready && session ? ROLE_HOME[session.role] : "/",
+      canAccess: (roles) => Boolean(ready && session && roles.includes(session.role)),
     }),
     [session, ready, login, logout],
   );

@@ -1,10 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server";
 import {
   SESSION_COOKIE,
+  homePathForRole,
   requiredRoleForPath,
   toAppRole,
   verifySessionToken,
 } from "@/lib/auth-token";
+
+const NO_STORE = "no-store, no-cache, must-revalidate, private";
+
+function withNoStore(response: NextResponse) {
+  response.headers.set("Cache-Control", NO_STORE);
+  response.headers.set("Pragma", "no-cache");
+  return response;
+}
 
 export async function proxy(request: NextRequest) {
   const requiredRole = requiredRoleForPath(request.nextUrl.pathname);
@@ -13,11 +22,18 @@ export async function proxy(request: NextRequest) {
   const session = await verifySessionToken(
     request.cookies.get(SESSION_COOKIE)?.value,
   );
-  if (!session || toAppRole(session.role) !== requiredRole) {
-    return NextResponse.redirect(new URL("/", request.url));
+
+  if (!session) {
+    return withNoStore(NextResponse.redirect(new URL("/", request.url)));
   }
 
-  return NextResponse.next();
+  if (toAppRole(session.role) !== requiredRole) {
+    return withNoStore(
+      NextResponse.redirect(new URL(homePathForRole(session.role), request.url)),
+    );
+  }
+
+  return withNoStore(NextResponse.next());
 }
 
 export const config = {
@@ -33,5 +49,6 @@ export const config = {
     "/parent",
     "/parent/:path*",
     "/scanner",
+    "/scanner/:path*",
   ],
 };

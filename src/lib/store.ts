@@ -237,11 +237,17 @@ export async function listParentChildren(): Promise<Student[]> {
   return data.students;
 }
 
-export async function listParentStudentLogs(studentId: string): Promise<{
+export async function listParentStudentLogs(
+  studentId: string,
+  options?: { history?: boolean },
+): Promise<{
   scanLogs: ScanLog[];
   careLogs: CareLog[];
 }> {
-  return apiRequest(`/api/parent/logs?studentId=${encodeURIComponent(studentId)}`);
+  const history = options?.history ? "&history=1" : "";
+  return apiRequest(
+    `/api/parent/logs?studentId=${encodeURIComponent(studentId)}${history}`,
+  );
 }
 
 export async function getBusTripForRoute(
@@ -306,12 +312,16 @@ export async function logoutWithApi(): Promise<void> {
 }
 
 export async function readServerSession(): Promise<SessionUser | null> {
-  try {
-    const data = await apiRequest<{ session: SessionUser | null }>("/api/auth/session");
-    return data.session;
-  } catch {
-    return null;
+  const response = await fetch("/api/auth/session", {
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (response.status === 401) return null;
+  if (!response.ok) {
+    throw new Error("Could not read the current session.");
   }
+  const data = (await response.json()) as { session: SessionUser | null };
+  return data.session;
 }
 
 export async function checkParentWhatsApp(phone: string): Promise<{

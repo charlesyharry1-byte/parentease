@@ -460,9 +460,13 @@ export async function listTodayScanLogs(session: SessionPayload): Promise<ScanLo
 export async function listStudentScanLogs(
   session: SessionPayload,
   studentId: string,
+  options?: { todayOnly?: boolean },
 ): Promise<ScanLog[]> {
   await getStudentForSession(session, studentId);
-  const logs = await selectScanLogs(session, { studentId, todayOnly: true });
+  const logs = await selectScanLogs(session, {
+    studentId,
+    todayOnly: options?.todayOnly ?? true,
+  });
   return logs.slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
@@ -693,9 +697,13 @@ export async function listTodayCareLogs(session: SessionPayload): Promise<CareLo
 export async function listStudentCareLogs(
   session: SessionPayload,
   studentId: string,
+  options?: { todayOnly?: boolean },
 ): Promise<CareLog[]> {
   await getStudentForSession(session, studentId);
-  const logs = await selectCareLogs(session, { studentId, todayOnly: true });
+  const logs = await selectCareLogs(session, {
+    studentId,
+    todayOnly: options?.todayOnly ?? true,
+  });
   return logs.slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 

@@ -3,6 +3,7 @@
 import { MessageCircle, Send, X } from "lucide-react";
 import { useData } from "@/lib/data-context";
 import { formatTime } from "@/lib/format";
+import { markWhatsAppSent } from "@/lib/store";
 import { whatsappLaunchUrl } from "@/lib/whatsapp";
 
 export function WhatsAppPreview() {
@@ -58,6 +59,15 @@ export function WhatsAppPreview() {
             href={launchUrl}
             target="_blank"
             rel="noreferrer"
+            onClick={() => {
+              void markWhatsAppSent({
+                scanLogId: whatsapp.scanLogId,
+                careLogId: whatsapp.careLogId,
+                careLogIds: whatsapp.careLogIds,
+              }).catch(() => {
+                // Delivery badges still show in-app even if WhatsApp bookkeeping fails.
+              });
+            }}
             className="tap flex w-full items-center justify-center gap-2 rounded-2xl bg-[#25D366] text-base font-semibold text-white"
           >
             <Send className="h-4 w-4" />

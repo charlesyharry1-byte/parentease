@@ -64,10 +64,15 @@ create table if not exists public.scan_logs (
   picked_up_by text,
   alert_status text default 'WhatsApp Sent',
   school_id uuid,
+  parent_acknowledged boolean not null default false,
+  acknowledged_at timestamptz,
   created_at timestamptz not null default now()
 );
 
 alter table public.scan_logs add column if not exists school_id uuid;
+alter table public.scan_logs add column if not exists parent_acknowledged boolean default false;
+alter table public.scan_logs add column if not exists acknowledged_at timestamptz;
+-- ALTER TABLE scan_logs ADD COLUMN IF NOT EXISTS parent_acknowledged BOOLEAN DEFAULT FALSE, ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMPTZ;
 
 create index if not exists scan_logs_student_id_idx
   on public.scan_logs (student_id);
@@ -83,10 +88,17 @@ create table if not exists public.care_logs (
   notes text,
   logged_by text default 'Class Teacher',
   school_id uuid,
+  alert_status text default 'In-App Alert',
+  parent_acknowledged boolean not null default false,
+  acknowledged_at timestamptz,
   created_at timestamptz not null default now()
 );
 
 alter table public.care_logs add column if not exists school_id uuid;
+alter table public.care_logs add column if not exists alert_status text default 'In-App Alert';
+alter table public.care_logs add column if not exists parent_acknowledged boolean default false;
+alter table public.care_logs add column if not exists acknowledged_at timestamptz;
+-- ALTER TABLE care_logs ADD COLUMN IF NOT EXISTS parent_acknowledged BOOLEAN DEFAULT FALSE, ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMPTZ;
 
 create index if not exists care_logs_student_id_idx
   on public.care_logs (student_id);

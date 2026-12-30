@@ -82,6 +82,8 @@ export type ScanLog = {
   action: ScanAction;
   picked_up_by: string | null;
   alert_status: string | null;
+  parent_acknowledged: boolean;
+  acknowledged_at: string | null;
   created_at: string;
 };
 
@@ -107,6 +109,9 @@ export type CareLog = {
   status: string;
   logged_by: string | null;
   urgent: boolean;
+  alert_status: string | null;
+  parent_acknowledged: boolean;
+  acknowledged_at: string | null;
   created_at: string;
 };
 
@@ -192,6 +197,9 @@ export type WhatsAppPreviewPayload = {
   message: string;
   title?: string;
   remaining?: WhatsAppPreviewPayload[];
+  scanLogId?: string;
+  careLogId?: string;
+  careLogIds?: string[];
 };
 
 export type ToastTone = "success" | "error" | "info";

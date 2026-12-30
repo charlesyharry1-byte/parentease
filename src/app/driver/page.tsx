@@ -112,6 +112,7 @@ export default function DriverRoutePage() {
         toPhone: student.parent_whatsapp,
         title,
         message: buildMessage(result.log.created_at),
+        scanLogId: result.log.id,
       });
     } catch {
       // Toast is shown by the data layer.

@@ -150,6 +150,7 @@ export default function TeacherRosterPage() {
             action,
             log.created_at,
           ),
+          careLogId: log.id,
         });
       }
     } catch {
@@ -201,6 +202,8 @@ export default function TeacherRosterPage() {
           session?.name || "Class Teacher",
           log.note,
         ),
+        careLogId: log.id,
+        scanLogId: result.log.id,
       });
     } catch {
       // Toast is shown by the data layer.

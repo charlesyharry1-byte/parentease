@@ -110,7 +110,7 @@ export async function dispatchParentAlert(input: {
       "SMS backup is enabled. No paid SMS provider is configured, so the in-app alert still delivers the update.";
   }
 
-  const alertStatus = smsSent
+  let alertStatus = smsSent
     ? "SMS Backup Sent"
     : smsRequested
       ? "In-App Alert · SMS Backup"
@@ -118,6 +118,20 @@ export async function dispatchParentAlert(input: {
 
   if (input.scanLogId) {
     const supabase = getSupabaseServer();
+    const existing = await supabase
+      .from("scan_logs")
+      .select("alert_status")
+      .eq("id", input.scanLogId)
+      .eq("school_id", input.schoolId)
+      .maybeSingle();
+    const current = String(
+      (existing.data as { alert_status?: string | null } | null)?.alert_status ?? "",
+    );
+    if (/whatsapp|wa\.me/i.test(current)) {
+      alertStatus = current.toLowerCase().includes(alertStatus.toLowerCase())
+        ? current
+        : `${alertStatus} · WhatsApp Sent`;
+    }
     await supabase
       .from("scan_logs")
       .update({ alert_status: alertStatus })

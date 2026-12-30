@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { Bell, CheckCheck, X } from "lucide-react";
+import { ParentAcknowledgeButton } from "@/components/parent/ParentAcknowledgeButton";
 import { formatDateTime, formatTime } from "@/lib/format";
 import {
   LAST_SEEN_ALERT_KEY,
@@ -31,6 +32,7 @@ type ParentNotificationValue = {
   setDrawerOpen: (open: boolean) => void;
   markAllRead: () => void;
   dismissLiveAlert: () => void;
+  refreshNotifications: () => Promise<void>;
 };
 
 const ParentNotificationContext = createContext<ParentNotificationValue | null>(
@@ -175,8 +177,9 @@ export function ParentNotificationProvider({ children }: { children: ReactNode }
       setDrawerOpen,
       markAllRead,
       dismissLiveAlert: () => setLiveAlert(null),
+      refreshNotifications: refresh,
     }),
-    [notifications, unreadCount, drawerOpen, liveAlert, markAllRead],
+    [notifications, unreadCount, drawerOpen, liveAlert, markAllRead, refresh],
   );
 
   return (
@@ -275,8 +278,14 @@ function ParentLiveAlertBanner() {
 }
 
 function ParentNotificationDrawer() {
-  const { drawerOpen, notifications, unreadCount, setDrawerOpen, markAllRead } =
-    useParentNotifications();
+  const {
+    drawerOpen,
+    notifications,
+    unreadCount,
+    setDrawerOpen,
+    markAllRead,
+    refreshNotifications,
+  } = useParentNotifications();
   if (!drawerOpen) return null;
 
   return (
@@ -351,6 +360,15 @@ function ParentNotificationDrawer() {
                       {item.student_name} · {item.staff_name} ·{" "}
                       {formatDateTime(item.created_at)}
                     </p>
+                    <ParentAcknowledgeButton
+                      source={item.source}
+                      logId={item.log_id}
+                      acknowledged={item.parent_acknowledged}
+                      acknowledgedAt={item.acknowledged_at}
+                      onAcknowledged={() => {
+                        void refreshNotifications();
+                      }}
+                    />
                   </div>
                 </div>
               </article>

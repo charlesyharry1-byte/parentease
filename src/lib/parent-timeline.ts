@@ -9,6 +9,10 @@ export type TimelineItem = {
   title: string;
   detail: string;
   tone: "teal" | "coral" | "amber";
+  source: "scan" | "care";
+  log_id: string;
+  parent_acknowledged: boolean;
+  acknowledged_at: string | null;
 };
 
 export function careTimelineTitle(log: CareLog): string {
@@ -51,6 +55,10 @@ export async function buildParentTimeline(
     title: custodyChainTitle(log, student),
     detail: SCAN_ACTION_LABELS[log.action],
     tone: "teal" as const,
+    source: "scan" as const,
+    log_id: log.id,
+    parent_acknowledged: Boolean(log.parent_acknowledged),
+    acknowledged_at: log.acknowledged_at ?? null,
   }));
   const careItems = cares.map((log: CareLog) => ({
     id: `care-${log.id}`,
@@ -58,6 +66,10 @@ export async function buildParentTimeline(
     title: careTimelineTitle(log),
     detail: log.action,
     tone: log.urgent ? ("coral" as const) : ("amber" as const),
+    source: "care" as const,
+    log_id: log.id,
+    parent_acknowledged: Boolean(log.parent_acknowledged),
+    acknowledged_at: log.acknowledged_at ?? null,
   }));
   return {
     timeline: [...scanItems, ...careItems].sort((a, b) => a.at.localeCompare(b.at)),

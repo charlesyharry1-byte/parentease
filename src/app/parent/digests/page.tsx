@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BookOpen } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
+import { ParentAcknowledgeButton } from "@/components/parent/ParentAcknowledgeButton";
 import { ParentAlertPreferences } from "@/components/parent/ParentAlertPreferences";
 import { classBand } from "@/lib/class-level";
 import { useData } from "@/lib/data-context";
@@ -123,6 +124,19 @@ export default function ParentDigestsPage() {
                 </div>
                 <p className="mt-1 text-sm">{log.action}</p>
                 {log.note ? <p className="mt-1 text-sm text-muted">{log.note}</p> : null}
+                <ParentAcknowledgeButton
+                  source="care"
+                  logId={log.id}
+                  acknowledged={Boolean(log.parent_acknowledged)}
+                  acknowledgedAt={log.acknowledged_at ?? null}
+                  onAcknowledged={() => {
+                    void listParentStudentLogs(selected.id, { history: true }).then(
+                      (result) => {
+                        setDigestState({ studentId: selected.id, logs: result.careLogs });
+                      },
+                    );
+                  }}
+                />
               </article>
             ))}
           </section>

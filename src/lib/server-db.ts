@@ -9,6 +9,7 @@ import {
   isOnAfternoonBus,
   isOnMorningBus,
 } from "./custody";
+import { ApiError } from "./api-guard";
 import { friendlyError } from "./errors";
 import {
   generateOtp,
@@ -45,6 +46,7 @@ import {
   type AlertChannelPreference,
   type ParentNotification,
 } from "./parent-notifications";
+import { whatsappAlertStatus } from "./delivery-status";
 import { dispatchParentAlert } from "./parent-notify";
 import { inferUsesSchoolBus, subscriptionFromBus } from "./subscription";
 import { getSupabaseServer } from "./supabaseServer";
@@ -783,7 +785,18 @@ function carePayload(session: SessionPayload, input: CareLogInput) {
     status: input.urgent ? "urgent" : "logged",
     notes,
     logged_by: input.logged_by || session.fullName || "Class Teacher",
+    alert_status: "In-App Alert",
   };
+}
+
+function withoutAlertStatus<T extends { alert_status?: string }>(
+  payloads: T[],
+): Array<Omit<T, "alert_status">> {
+  return payloads.map((payload) => {
+    const next = { ...payload };
+    delete next.alert_status;
+    return next;
+  });
 }
 
 export async function addCareLogs(
@@ -806,7 +819,10 @@ export async function addCareLogs(
     return logs;
   }
 
-  const fallback = await supabase.from("care_logs").insert(payloads).select("*");
+  const insertPayloads = missingColumn(error.message)
+    ? withoutAlertStatus(payloads)
+    : payloads;
+  const fallback = await supabase.from("care_logs").insert(insertPayloads).select("*");
   if (fallback.error) raise(fallback.error);
   const logs = ((fallback.data ?? []) as CareRow[]).map(mapCare);
   await notifyCareLogs(session, logs);
@@ -1298,6 +1314,133 @@ export async function stopBusTrip(
     .eq("id", existing.id)
     .eq("school_id", session.schoolId);
   if (error) raise(error);
+}
+
+function schemaUpdateNeeded(message: string): boolean {
+  return missingColumn(message) || /parent_acknowledged|acknowledged_at|alert_status/i.test(message);
+}
+
+export async function acknowledgeParentUpdate(
+  session: SessionPayload,
+  input: { source: "scan" | "care"; logId: string },
+): Promise<{
+  source: "scan" | "care";
+  log_id: string;
+  parent_acknowledged: true;
+  acknowledged_at: string;
+}> {
+  const table = input.source === "scan" ? "scan_logs" : "care_logs";
+  const supabase = getSupabaseServer();
+  const { data, error } = await supabase
+    .from(table)
+    .select("*")
+    .eq("id", input.logId)
+    .eq("school_id", session.schoolId)
+    .maybeSingle();
+  if (error) {
+    if (schemaUpdateNeeded(error.message)) {
+      throw new ApiError("Run the latest schema.sql in Supabase to enable parent acknowledgements.", 503);
+    }
+    raise(error);
+  }
+  if (!data) {
+    throw new Error("That school update is no longer available.");
+  }
+
+  const row = data as {
+    id: string;
+    student_id: string;
+    parent_acknowledged?: boolean | null;
+    acknowledged_at?: string | null;
+  };
+  await getStudentForSession(session, String(row.student_id));
+
+  if (row.parent_acknowledged && row.acknowledged_at) {
+    return {
+      source: input.source,
+      log_id: String(row.id),
+      parent_acknowledged: true,
+      acknowledged_at: String(row.acknowledged_at),
+    };
+  }
+
+  const acknowledgedAt = new Date().toISOString();
+  const updated = await supabase
+    .from(table)
+    .update({
+      parent_acknowledged: true,
+      acknowledged_at: acknowledgedAt,
+    })
+    .eq("id", input.logId)
+    .eq("school_id", session.schoolId)
+    .select("id, parent_acknowledged, acknowledged_at")
+    .maybeSingle();
+  if (updated.error) {
+    if (schemaUpdateNeeded(updated.error.message)) {
+      throw new ApiError("Run the latest schema.sql in Supabase to enable parent acknowledgements.", 503);
+    }
+    raise(updated.error);
+  }
+
+  return {
+    source: input.source,
+    log_id: input.logId,
+    parent_acknowledged: true,
+    acknowledged_at: String(
+      (updated.data as { acknowledged_at?: string | null } | null)?.acknowledged_at ||
+        acknowledgedAt,
+    ),
+  };
+}
+
+async function markLogWhatsAppSent(
+  session: SessionPayload,
+  table: "scan_logs" | "care_logs",
+  logId: string,
+): Promise<void> {
+  const supabase = getSupabaseServer();
+  const { data, error } = await supabase
+    .from(table)
+    .select("id, student_id, alert_status")
+    .eq("id", logId)
+    .eq("school_id", session.schoolId)
+    .maybeSingle();
+  if (error) {
+    if (schemaUpdateNeeded(error.message) && table === "care_logs") return;
+    raise(error);
+  }
+  if (!data) return;
+  const row = data as { student_id: string; alert_status?: string | null };
+  await getStudentForSession(session, String(row.student_id));
+  const nextStatus = whatsappAlertStatus(row.alert_status);
+  const updated = await supabase
+    .from(table)
+    .update({ alert_status: nextStatus })
+    .eq("id", logId)
+    .eq("school_id", session.schoolId);
+  if (updated.error && !(schemaUpdateNeeded(updated.error.message) && table === "care_logs")) {
+    raise(updated.error);
+  }
+}
+
+export async function markWhatsAppSent(
+  session: SessionPayload,
+  input: {
+    scanLogId?: string;
+    careLogId?: string;
+    careLogIds?: string[];
+  },
+): Promise<void> {
+  const careIds = [
+    ...(input.careLogId ? [input.careLogId] : []),
+    ...(input.careLogIds ?? []),
+  ].filter(Boolean);
+  if (input.scanLogId) {
+    await markLogWhatsAppSent(session, "scan_logs", input.scanLogId);
+  }
+  for (const careId of careIds) {
+    await markLogWhatsAppSent(session, "care_logs", careId);
+  }
 }
 
 export async function loadDesk(session: SessionPayload) {

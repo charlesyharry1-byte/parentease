@@ -33,6 +33,10 @@ export type ParentNotification = {
   tone: ParentNotificationTone;
   icon: string;
   banner: string;
+  log_id: string;
+  parent_acknowledged: boolean;
+  acknowledged_at: string | null;
+  alert_status: string | null;
 };
 
 export function normalizeAlertChannelPreference(
@@ -195,6 +199,10 @@ export function notificationFromScan(
     student_id: student.id,
     student_name: student.full_name,
     created_at: log.created_at,
+    log_id: log.id,
+    parent_acknowledged: Boolean(log.parent_acknowledged),
+    acknowledged_at: log.acknowledged_at ?? null,
+    alert_status: log.alert_status ?? null,
     ...copy,
   };
 }
@@ -210,6 +218,10 @@ export function notificationFromCare(
     student_id: student.id,
     student_name: student.full_name,
     created_at: log.created_at,
+    log_id: log.id,
+    parent_acknowledged: Boolean(log.parent_acknowledged),
+    acknowledged_at: log.acknowledged_at ?? null,
+    alert_status: log.alert_status ?? null,
     ...copy,
   };
 }

@@ -2,14 +2,16 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { HeartPulse, Send } from "lucide-react";
+import { DeliveryStatusPills } from "@/components/DeliveryStatusPills";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
 import { CLASS_BAND_TABS, classBand, classBandLabel } from "@/lib/class-level";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/data-context";
+import { receiptFromCare } from "@/lib/delivery-status";
 import { formatTime, isToday } from "@/lib/format";
 import { tapHaptic } from "@/lib/session";
-import { listStudentCareLogs, listStudentScanLogs } from "@/lib/store";
+import { listStudentCareLogs, listStudentScanLogs, markWhatsAppSent } from "@/lib/store";
 import type { ClassBand, Student, WhatsAppPreviewPayload } from "@/lib/types";
 import {
   endOfDayDigestMessage,
@@ -77,6 +79,13 @@ export default function TeacherDigestsPage() {
 
   function launchWhatsApp(payload: WhatsAppPreviewPayload) {
     showWhatsApp(payload);
+    void markWhatsAppSent({
+      scanLogId: payload.scanLogId,
+      careLogId: payload.careLogId,
+      careLogIds: payload.careLogIds,
+    }).catch(() => {
+      // The digest still opens in WhatsApp if delivery bookkeeping fails.
+    });
     window.open(
       whatsappLaunchUrl(payload.toPhone, payload.message),
       "_blank",
@@ -89,13 +98,13 @@ export default function TeacherDigestsPage() {
     setBusy(true);
     try {
       const payload = await compileDigest(student);
-      await recordCare({
+      const log = await recordCare({
         student_id: student.id,
         category: "digest",
         action: "Daily care digest sent",
         logged_by: session?.name || "Class Teacher",
       });
-      launchWhatsApp(payload);
+      launchWhatsApp({ ...payload, careLogId: log.id });
     } catch (err) {
       notify(
         err instanceof Error ? err.message : "Could not compile today’s digest.",
@@ -115,7 +124,7 @@ export default function TeacherDigestsPage() {
       for (const student of classStudents) {
         payloads.push(await compileDigest(student));
       }
-      await recordCareBatch(
+      const logs = await recordCareBatch(
         classStudents.map((student) => ({
           student_id: student.id,
           category: "digest" as const,
@@ -123,14 +132,13 @@ export default function TeacherDigestsPage() {
           logged_by: session?.name || "Class Teacher",
         })),
       );
-      const [first, ...rest] = payloads;
+      const stamped = payloads.map((payload, index) => ({
+        ...payload,
+        careLogId: logs[index]?.id,
+      }));
+      const [first, ...rest] = stamped;
       if (first) {
-        showWhatsApp({ ...first, remaining: rest });
-        window.open(
-          whatsappLaunchUrl(first.toPhone, first.message),
-          "_blank",
-          "noopener,noreferrer",
-        );
+        launchWhatsApp({ ...first, remaining: rest });
       }
     } catch (err) {
       notify(
@@ -169,6 +177,7 @@ export default function TeacherDigestsPage() {
         toPhone: alertStudent.parent_whatsapp,
         title: "Urgent Sick-Bay Alert",
         message: sickBayAlertMessage(alertStudent, temperature, note, log.created_at),
+        careLogId: log.id,
       };
       setAlertNote("");
       setAlertTemp("");
@@ -286,6 +295,22 @@ export default function TeacherDigestsPage() {
               <p className="mt-3 rounded-2xl bg-[#F8F5FF] px-3 py-3 text-sm text-ink">
                 {todaySummary(student.id)}
               </p>
+              {careLogs
+                .filter(
+                  (log) => log.student_id === student.id && isToday(log.created_at),
+                )
+                .slice()
+                .sort((a, b) => b.created_at.localeCompare(a.created_at))
+                .slice(0, 4)
+                .map((log) => (
+                  <div key={log.id} className="mt-3 rounded-2xl bg-[#F8F5FF] px-3 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-semibold">{log.action}</p>
+                      <span className="text-xs text-muted">{formatTime(log.created_at)}</span>
+                    </div>
+                    <DeliveryStatusPills receipt={receiptFromCare(log)} />
+                  </div>
+                ))}
               <button
                 type="button"
                 disabled={busy}

@@ -100,6 +100,7 @@ export default function SecurityPickupPage() {
         message: options?.selfDismiss
           ? selfDismissalMessage(current, result.log.created_at)
           : pickupReleaseMessage(current, result.log.created_at, pickedUpBy),
+        scanLogId: result.log.id,
       });
     } catch {
       // Toast is shown by the data layer.

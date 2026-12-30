@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useMemo } from "react";
+import { DeliveryStatusPills } from "@/components/DeliveryStatusPills";
 import { LoadingState } from "@/components/LoadingState";
 import { classBand } from "@/lib/class-level";
 import { SCAN_ACTION_LABELS } from "@/lib/constants";
 import { useData } from "@/lib/data-context";
+import { receiptFromCare, receiptFromScan } from "@/lib/delivery-status";
 import { formatTime } from "@/lib/format";
 import { schoolDayStats } from "@/lib/stats";
 
@@ -40,6 +42,7 @@ export default function AdminOverviewPage() {
       detail: `${SCAN_ACTION_LABELS[log.action]}${
         log.picked_up_by ? ` · ${log.picked_up_by}` : ""
       }`,
+      receipt: receiptFromScan(log),
     }));
     const cares = careLogs.map((log) => ({
       id: `care-${log.id}`,
@@ -49,6 +52,7 @@ export default function AdminOverviewPage() {
         log.student_name ||
         "Student",
       detail: log.action,
+      receipt: receiptFromCare(log),
     }));
     return [...scans, ...cares]
       .sort((a, b) => b.at.localeCompare(a.at))
@@ -90,6 +94,7 @@ export default function AdminOverviewPage() {
                   <span className="text-xs text-muted">{formatTime(item.at)}</span>
                 </div>
                 <p className="mt-1 text-sm text-muted">{item.detail}</p>
+                <DeliveryStatusPills receipt={item.receipt} />
               </li>
             ))}
           </ol>

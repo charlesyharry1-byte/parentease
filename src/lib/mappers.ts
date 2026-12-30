@@ -49,6 +49,8 @@ export type ScanRow = {
   event_type: string;
   picked_up_by: string | null;
   alert_status: string | null;
+  parent_acknowledged?: boolean | string | null;
+  acknowledged_at?: string | null;
   created_at: string;
   school_id?: string | null;
   students?: { full_name?: string | null } | { full_name?: string | null }[] | null;
@@ -61,6 +63,9 @@ export type CareRow = {
   status: string;
   notes: string | null;
   logged_by: string | null;
+  alert_status?: string | null;
+  parent_acknowledged?: boolean | string | null;
+  acknowledged_at?: string | null;
   created_at: string;
   school_id?: string | null;
   students?: { full_name?: string | null } | { full_name?: string | null }[] | null;
@@ -262,6 +267,8 @@ export function mapScan(row: ScanRow): ScanLog {
     action: asScanAction(String(row.event_type)),
     picked_up_by: row.picked_up_by ?? null,
     alert_status: row.alert_status ?? null,
+    parent_acknowledged: asBoolean(row.parent_acknowledged),
+    acknowledged_at: row.acknowledged_at ?? null,
     created_at: String(row.created_at),
   };
 }
@@ -278,6 +285,9 @@ export function mapCare(row: CareRow): CareLog {
     status: String(row.status),
     logged_by: row.logged_by ?? null,
     urgent: String(row.status).toLowerCase() === "urgent",
+    alert_status: row.alert_status ?? null,
+    parent_acknowledged: asBoolean(row.parent_acknowledged),
+    acknowledged_at: row.acknowledged_at ?? null,
     created_at: String(row.created_at),
   };
 }

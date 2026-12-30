@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Phone, QrCode } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
+import { ParentAcknowledgeButton } from "@/components/parent/ParentAcknowledgeButton";
 import { ParentAlertPreferences } from "@/components/parent/ParentAlertPreferences";
 import { ParentEaseLogo } from "@/components/ParentEaseLogo";
 import { custodyBanner, isOnSchoolBus, isSignedOffBus } from "@/lib/custody";
@@ -229,6 +230,15 @@ export default function ParentLivePage() {
                   <span className="text-xs text-muted">{formatTime(item.at)}</span>
                 </div>
                 <p className="mt-1 text-sm">{item.detail}</p>
+                <ParentAcknowledgeButton
+                  source={item.source}
+                  logId={item.log_id}
+                  acknowledged={item.parent_acknowledged}
+                  acknowledgedAt={item.acknowledged_at}
+                  onAcknowledged={() => {
+                    void refresh({ silent: true });
+                  }}
+                />
               </li>
             ))}
           </ol>

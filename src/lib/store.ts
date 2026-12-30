@@ -235,6 +235,39 @@ export async function listParentNotifications(): Promise<{
   return apiRequest("/api/parent/notifications");
 }
 
+export async function acknowledgeParentUpdate(input: {
+  source: "scan" | "care";
+  log_id: string;
+}): Promise<{
+  source: "scan" | "care";
+  log_id: string;
+  parent_acknowledged: true;
+  acknowledged_at: string;
+}> {
+  return apiRequest("/api/parent/acknowledge", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function markWhatsAppSent(input: {
+  scanLogId?: string;
+  careLogId?: string;
+  careLogIds?: string[];
+}): Promise<void> {
+  if (!input.scanLogId && !input.careLogId && !(input.careLogIds && input.careLogIds.length)) {
+    return;
+  }
+  await apiRequest("/api/notify/whatsapp", {
+    method: "POST",
+    body: JSON.stringify({
+      scan_log_id: input.scanLogId,
+      care_log_id: input.careLogId,
+      care_log_ids: input.careLogIds,
+    }),
+  });
+}
+
 export async function saveParentAlertPreference(
   preference: AlertChannelPreference,
   studentId?: string,

@@ -148,6 +148,11 @@ export const PRIMARY_ACADEMIC_PRESETS: CarePreset[] = [
   { emoji: "⭐", label: "Great Participation", action: "⭐ Great Participation", category: "academics" },
 ];
 
+export const PRIMARY_ATTENDANCE_PRESETS: CarePreset[] = [
+  { emoji: "✅", label: "Present in Class", action: "✅ Present in Class", category: "attendance" },
+  { emoji: "⏰", label: "Late to Class", action: "⏰ Late to Class", category: "attendance" },
+];
+
 export const PRIMARY_WELLNESS_PRESETS: CarePreset[] = [
   { emoji: "🍱", label: "Ate Lunch", action: "🍱 Ate Lunch", category: "welfare" },
   { emoji: "🏥", label: "Visited Sick-Bay", action: "🏥 Visited Sick-Bay", category: "health" },

@@ -1,33 +1,33 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CheckSquare, DoorOpen, GraduationCap, HeartPulse, Square } from "lucide-react";
+import { CheckSquare, GraduationCap, Square, UserRound, Users } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
+import {
+  TeacherLogDrawer,
+  type TeacherLogDraft,
+} from "@/components/teacher/TeacherLogDrawer";
 import {
   CLASS_BAND_TABS,
   classBand,
   classBandLabel,
 } from "@/lib/class-level";
-import {
-  CARE_EMOJI_PRESETS,
-  PRIMARY_ACADEMIC_PRESETS,
-  PRIMARY_WELLNESS_PRESETS,
-  SECONDARY_ATTENDANCE_PRESETS,
-  SECONDARY_CONDUCT_PRESETS,
-  pickedUpStatus,
-} from "@/lib/constants";
+import { pickedUpStatus } from "@/lib/constants";
 import { isInClass, isPickedUp } from "@/lib/custody";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/data-context";
 import { tapHaptic } from "@/lib/session";
 import {
-  batchActionsFor,
   isPresentInClass,
   isWaitingAtEntrance,
+  noteCategoryFor,
+  todayClassLogs,
 } from "@/lib/teacher-desk";
-import { type CareCategory, type ClassBand, type Student } from "@/lib/types";
+import { type ClassBand, type Student } from "@/lib/types";
 import { exeatAlertMessage, sickBayAlertMessage } from "@/lib/whatsapp";
+
+type LogMode = "individual" | "batch";
 
 export default function TeacherRosterPage() {
   const { session } = useAuth();
@@ -43,13 +43,12 @@ export default function TeacherRosterPage() {
     refresh,
   } = useData();
   const [band, setBand] = useState<ClassBand>("creche");
+  const [mode, setMode] = useState<LogMode>("individual");
   const [active, setActive] = useState<Student | null>(null);
+  const [batchOpen, setBatchOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [note, setNote] = useState("");
-  const [homeworkNote, setHomeworkNote] = useState("");
-  const [temperature, setTemperature] = useState("");
-  const [urgent, setUrgent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [batchBanner, setBatchBanner] = useState<string | null>(null);
 
   const classStudents = useMemo(
     () => students.filter((student) => classBand(student.section) === band),
@@ -63,7 +62,9 @@ export default function TeacherRosterPage() {
     () => classStudents.filter((student) => selectedIds.includes(student.id)),
     [classStudents, selectedIds],
   );
-  const batchActions = batchActionsFor(band);
+  const allPresentSelected =
+    presentStudents.length > 0 &&
+    presentStudents.every((student) => selectedIds.includes(student.id));
 
   useEffect(() => {
     if (!ready) return;
@@ -74,23 +75,34 @@ export default function TeacherRosterPage() {
     return () => window.clearInterval(timer);
   }, [ready, refresh]);
 
-  const todayCount = (studentId: string) =>
-    careLogs.filter((log) => log.student_id === studentId && log.category !== "digest")
-      .length;
   const liveActive = active
     ? students.find((student) => student.id === active.id) || active
     : null;
-  const activeBand = liveActive ? classBand(liveActive.section) : band;
+  const drawerStudents = batchOpen
+    ? selectedStudents.filter(isPresentInClass)
+    : liveActive
+      ? [liveActive]
+      : [];
+  const drawerBand = drawerStudents[0]
+    ? classBand(drawerStudents[0].section)
+    : band;
 
   function switchBand(next: ClassBand) {
     tapHaptic();
     setBand(next);
     setSelectedIds([]);
     setActive(null);
-    setNote("");
-    setHomeworkNote("");
-    setTemperature("");
-    setUrgent(false);
+    setBatchOpen(false);
+    setBatchBanner(null);
+  }
+
+  function switchMode(next: LogMode) {
+    tapHaptic();
+    setMode(next);
+    setSelectedIds([]);
+    setActive(null);
+    setBatchOpen(false);
+    setBatchBanner(null);
   }
 
   function toggleSelected(studentId: string) {
@@ -102,8 +114,12 @@ export default function TeacherRosterPage() {
     );
   }
 
-  function selectAllPresent() {
+  function toggleSelectAll() {
     tapHaptic();
+    if (allPresentSelected) {
+      setSelectedIds([]);
+      return;
+    }
     setSelectedIds(presentStudents.map((student) => student.id));
   }
 
@@ -118,58 +134,100 @@ export default function TeacherRosterPage() {
     return false;
   }
 
-  async function logCare(
-    student: Student,
-    category: CareCategory,
-    action: string,
-    extra?: { temperature?: number | null; urgent?: boolean; note?: string | null },
-  ) {
+  function openIndividual(student: Student) {
+    tapHaptic();
     if (!requireInClass(student)) return;
+    setActive(student);
+  }
+
+  function openBatchDrawer() {
+    const readyStudents = selectedStudents.filter(isPresentInClass);
+    if (readyStudents.length === 0) {
+      notify("Select students who are already in class.", "error");
+      return;
+    }
+    tapHaptic();
+    setBatchOpen(true);
+  }
+
+  async function saveDraft(draft: TeacherLogDraft) {
+    const targets = drawerStudents;
+    if (targets.length === 0) return;
+    const blocked = targets.find((student) => !isInClass(student.custody_status));
+    if (blocked) {
+      requireInClass(blocked);
+      return;
+    }
+
     tapHaptic();
     setBusy(true);
     try {
-      const urgentAlert = Boolean(extra?.urgent);
-      const log = await recordCare({
-        student_id: student.id,
-        category,
-        action,
-        temperature: extra?.temperature,
-        note: extra?.note ?? (note.trim() || null),
-        urgent: urgentAlert,
-        logged_by: session?.name || "Class Teacher",
+      const tempValue = draft.temperature.trim()
+        ? Number(draft.temperature)
+        : null;
+      const loggedBy = session?.name || "Class Teacher";
+      const inputs = targets.flatMap((student) => {
+        const chipLogs = draft.chips.map((chip) => {
+          const isTemp = chip.label === "Temp Check";
+          return {
+            student_id: student.id,
+            category: chip.category,
+            action:
+              isTemp && tempValue != null
+                ? `🌡️ Temp Check · ${tempValue.toFixed(1)}°C`
+                : chip.action,
+            temperature: isTemp ? tempValue : undefined,
+            note: draft.note || null,
+            urgent: Boolean(isTemp && draft.urgent && targets.length === 1),
+            logged_by: loggedBy,
+          };
+        });
+        if (chipLogs.length === 0 && draft.note) {
+          return [
+            {
+              student_id: student.id,
+              category: noteCategoryFor(classBand(student.section)),
+              action: `📝 Note · ${draft.note}`,
+              note: draft.note,
+              temperature: undefined,
+              urgent: false,
+              logged_by: loggedBy,
+            },
+          ];
+        }
+        return chipLogs;
       });
-      setNote("");
-      if (urgentAlert) {
+
+      const logs = await recordCareBatch(inputs);
+      const urgentLog = logs.find((log) => log.urgent);
+      if (urgentLog && targets.length === 1) {
+        const student = targets[0];
         showWhatsApp({
           toName: student.parent_name,
           toPhone: student.parent_whatsapp,
           title: "Urgent Sick-Bay Alert",
           message: sickBayAlertMessage(
             student,
-            extra?.temperature ?? null,
-            action,
-            log.created_at,
+            tempValue,
+            urgentLog.action,
+            urgentLog.created_at,
           ),
-          careLogId: log.id,
+          careLogId: urgentLog.id,
         });
+      }
+
+      if (targets.length > 1) {
+        setSelectedIds([]);
+        setBatchOpen(false);
+        setBatchBanner(`✅ Updated ${targets.length} students at once`);
+      } else {
+        setActive(null);
       }
     } catch {
       // Toast is shown by the data layer.
     } finally {
       setBusy(false);
     }
-  }
-
-  async function saveHomeworkNote(student: Student) {
-    const value = homeworkNote.trim();
-    if (!value) {
-      notify("Type today’s homework note first.", "error");
-      return;
-    }
-    await logCare(student, "academics", `📝 Homework Note · ${value}`, {
-      note: value,
-    });
-    setHomeworkNote("");
   }
 
   async function issueExeat(student: Student) {
@@ -181,7 +239,6 @@ export default function TeacherRosterPage() {
         student_id: student.id,
         category: "exeat",
         action: "🚪 Mid-Day Exeat Pass Issued",
-        note: note.trim() || null,
         logged_by: session?.name || "Class Teacher",
       });
       const result = await recordCustody({
@@ -190,7 +247,6 @@ export default function TeacherRosterPage() {
         status: pickedUpStatus("Mid-Day Exeat"),
         holder: "Mid-Day Exeat",
       });
-      setNote("");
       setActive(null);
       showWhatsApp({
         toName: student.parent_name,
@@ -212,43 +268,20 @@ export default function TeacherRosterPage() {
     }
   }
 
-  async function applyBatch(action: (typeof batchActions)[number]) {
-    const readyStudents = selectedStudents.filter(isPresentInClass);
-    if (readyStudents.length === 0) {
-      notify("Select students who are already in class, or tap Select All Present.", "error");
-      return;
-    }
-    tapHaptic();
-    setBusy(true);
-    try {
-      await recordCareBatch(
-        readyStudents.map((student) => ({
-          student_id: student.id,
-          category: action.category,
-          action: action.action,
-          logged_by: session?.name || "Class Teacher",
-        })),
-      );
-    } catch {
-      // Toast is shown by the data layer.
-    } finally {
-      setBusy(false);
-    }
-  }
-
   if (!ready) return <LoadingState label="Loading class students…" />;
 
   const tabCopy = CLASS_BAND_TABS.find((tab) => tab.id === band);
+  const showBatchBar = mode === "batch" && selectedStudents.length > 0 && !batchOpen;
 
   return (
-    <div className="space-y-4">
+    <div className={`space-y-4 ${showBatchBar ? "pb-44" : ""}`}>
       <section className="rounded-[1.5rem] bg-gradient-to-br from-[#F97316] to-[#3B0764] p-4 text-white shadow-md">
         <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-white/75">
           Class Roster & Care
         </p>
-        <h1 className="mt-1 text-2xl font-extrabold">Academic logs</h1>
+        <h1 className="mt-1 text-2xl font-extrabold">Log today’s updates</h1>
         <p className="mt-1 text-sm text-white/80">
-          Choose a class, run a batch action, then tap a student card to log care.
+          Choose one student, or switch to batch mode and update many children at once.
         </p>
       </section>
 
@@ -272,46 +305,64 @@ export default function TeacherRosterPage() {
         <p className="mt-2 px-2 text-xs text-muted">{tabCopy?.copy}</p>
       </section>
 
-      {classStudents.length > 0 ? (
-        <section className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold uppercase tracking-wide text-muted">
-              Quick Batch Action
-            </h2>
-            <p className="text-xs font-semibold text-[#3B0764]">
-              {selectedStudents.length} selected
-            </p>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={selectAllPresent}
-              className="tap rounded-2xl bg-[#3B0764] px-2 text-sm font-bold text-white"
-            >
-              Select All Present
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedIds([])}
-              className="tap rounded-2xl bg-[#F5F3FF] px-2 text-sm font-bold text-[#3B0764]"
-            >
-              Clear selection
-            </button>
-          </div>
-          <div className="grid grid-cols-1 gap-2">
-            {batchActions.map((action) => (
-              <button
-                key={action.id}
-                type="button"
-                disabled={busy}
-                onClick={() => void applyBatch(action)}
-                className="tap rounded-2xl bg-[#F97316] px-3 text-sm font-bold text-white disabled:opacity-60"
-              >
-                {action.label}
-              </button>
-            ))}
-          </div>
+      <section className="rounded-[1.5rem] bg-white p-2 shadow-sm">
+        <p className="px-2 pb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">
+          How do you want to log?
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => switchMode("individual")}
+            className={`tap flex items-center justify-center gap-2 rounded-2xl px-3 text-sm font-extrabold ${
+              mode === "individual"
+                ? "bg-[#F97316] text-white"
+                : "bg-[#FFF7ED] text-[#3B0764]"
+            }`}
+          >
+            <UserRound className="h-4 w-4" />
+            Log 1 Student
+          </button>
+          <button
+            type="button"
+            onClick={() => switchMode("batch")}
+            className={`tap flex items-center justify-center gap-2 rounded-2xl px-3 text-sm font-extrabold ${
+              mode === "batch"
+                ? "bg-[#3B0764] text-white"
+                : "bg-[#F5F3FF] text-[#3B0764]"
+            }`}
+          >
+            <Users className="h-4 w-4" />
+            Select Multiple Students
+          </button>
+        </div>
+        <p className="mt-2 px-2 text-xs text-muted">
+          {mode === "individual"
+            ? "Tap a student card to open today’s update drawer."
+            : "Tick students, then use the bar at the bottom to add the same update to all of them."}
+        </p>
+      </section>
+
+      {batchBanner ? (
+        <section className="rounded-[1.5rem] bg-emerald-600 px-4 py-3 text-sm font-extrabold text-white shadow-sm">
+          {batchBanner}
         </section>
+      ) : null}
+
+      {mode === "batch" && classStudents.length > 0 ? (
+        <label className="flex min-h-[56px] items-center gap-3 rounded-[1.4rem] bg-white px-4 shadow-sm">
+          <input
+            type="checkbox"
+            checked={allPresentSelected}
+            onChange={toggleSelectAll}
+            className="h-5 w-5 accent-[#3B0764]"
+          />
+          <span className="text-sm font-extrabold text-[#3B0764]">
+            Select All in Class
+          </span>
+          <span className="ml-auto text-xs font-semibold text-muted">
+            {selectedStudents.length} selected
+          </span>
+        </label>
       ) : null}
 
       {classStudents.length === 0 ? (
@@ -325,31 +376,41 @@ export default function TeacherRosterPage() {
           {classStudents.map((student) => {
             const selected = selectedIds.includes(student.id);
             const waiting = isWaitingAtEntrance(student);
+            const logsToday = todayClassLogs(careLogs, student.id).length;
             return (
-              <article key={student.id} className="rounded-[1.4rem] bg-white p-4 shadow-sm">
+              <article
+                key={student.id}
+                className={`rounded-[1.4rem] bg-white p-4 shadow-sm ${
+                  mode === "batch" && selected ? "ring-2 ring-[#F97316]" : ""
+                }`}
+              >
                 <div className="flex items-start gap-3">
-                  <button
-                    type="button"
-                    onClick={() => toggleSelected(student.id)}
-                    className="tap mt-1 rounded-xl p-1 text-[#3B0764]"
-                    aria-label={selected ? `Unselect ${student.full_name}` : `Select ${student.full_name}`}
-                  >
-                    {selected ? (
-                      <CheckSquare className="h-6 w-6" />
-                    ) : (
-                      <Square className="h-6 w-6" />
-                    )}
-                  </button>
+                  {mode === "batch" ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleSelected(student.id)}
+                      className="tap mt-1 rounded-xl p-1 text-[#3B0764]"
+                      aria-label={
+                        selected
+                          ? `Unselect ${student.full_name}`
+                          : `Select ${student.full_name}`
+                      }
+                    >
+                      {selected ? (
+                        <CheckSquare className="h-6 w-6" />
+                      ) : (
+                        <Square className="h-6 w-6" />
+                      )}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => {
-                      tapHaptic();
-                      if (!requireInClass(student)) return;
-                      setActive(student);
-                      setNote("");
-                      setHomeworkNote("");
-                      setTemperature("");
-                      setUrgent(false);
+                      if (mode === "batch") {
+                        toggleSelected(student.id);
+                        return;
+                      }
+                      openIndividual(student);
                     }}
                     className="tap min-w-0 flex-1 text-left"
                   >
@@ -363,8 +424,17 @@ export default function TeacherRosterPage() {
                       </span>
                     </div>
                     <p className="mt-2 text-sm text-muted">
-                      {todayCount(student.id)} class updates today
+                      {logsToday} class updates today
                     </p>
+                    {mode === "individual" ? (
+                      <p className="mt-2 text-xs font-bold text-[#F97316]">
+                        Tap to log this student
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-xs font-bold text-[#3B0764]">
+                        {selected ? "Selected for batch update" : "Tap to select"}
+                      </p>
+                    )}
                     {waiting ? (
                       <p className="mt-2 text-xs font-semibold text-amber-800">
                         Waiting at entrance — accept them on the Entrance tab.
@@ -378,227 +448,38 @@ export default function TeacherRosterPage() {
         </div>
       )}
 
-      {liveActive ? (
-        <div className="fixed inset-0 z-40 flex items-end justify-center bg-[#3B0764]/60 p-3">
-          <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-[1.5rem] bg-white p-4 shadow-md lg:max-w-2xl">
-            <div className="mb-3 flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-extrabold">{liveActive.full_name}</h2>
-                <p className="text-sm text-muted">
-                  {liveActive.section} · {liveActive.custody_status}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActive(null)}
-                className="tap rounded-full px-3 text-sm font-semibold text-[#3B0764]"
-              >
-                Close
-              </button>
-            </div>
-
-            {activeBand === "creche" ? (
-              <>
-                <EmojiSection
-                  title="Feeding"
-                  presets={CARE_EMOJI_PRESETS.feeding}
-                  disabled={busy}
-                  onPick={(preset) =>
-                    void logCare(liveActive, preset.category, preset.action)
-                  }
-                />
-                <EmojiSection
-                  title="Nap"
-                  presets={CARE_EMOJI_PRESETS.sleep}
-                  disabled={busy}
-                  onPick={(preset) =>
-                    void logCare(liveActive, preset.category, preset.action)
-                  }
-                />
-                <EmojiSection
-                  title="Diaper / Potty"
-                  presets={CARE_EMOJI_PRESETS.hygiene}
-                  disabled={busy}
-                  onPick={(preset) =>
-                    void logCare(liveActive, preset.category, preset.action)
-                  }
-                />
-
-                <section className="mt-4 space-y-2 rounded-2xl border border-rose-200 bg-rose-50 p-3">
-                  <h3 className="flex items-center gap-2 font-bold text-rose-700">
-                    <HeartPulse className="h-4 w-4" />
-                    Mood / Temp Check
-                  </h3>
-                  <div className="grid grid-cols-2 gap-2">
-                    {CARE_EMOJI_PRESETS.mood.map((preset) => (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          if (preset.label === "Temp Check") {
-                            const tempValue = temperature ? Number(temperature) : null;
-                            void logCare(
-                              liveActive,
-                              "health",
-                              tempValue != null
-                                ? `🌡️ Temp Check · ${tempValue.toFixed(1)}°C`
-                                : "🌡️ Temp Check",
-                              { temperature: tempValue, urgent },
-                            );
-                            return;
-                          }
-                          void logCare(liveActive, preset.category, preset.action);
-                        }}
-                        className="tap flex min-h-[72px] flex-col items-center justify-center rounded-2xl bg-white px-2 text-center shadow-sm disabled:opacity-60"
-                      >
-                        <span className="text-2xl leading-none">{preset.emoji}</span>
-                        <span className="mt-1 text-xs font-bold text-[#3B0764]">
-                          {preset.label}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                  <input
-                    value={temperature}
-                    onChange={(e) => setTemperature(e.target.value)}
-                    inputMode="decimal"
-                    placeholder="Temperature (°C) for Temp Check"
-                    className="field"
-                  />
-                  <label className="flex min-h-[56px] items-center gap-2 rounded-2xl bg-white px-3 text-sm font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={urgent}
-                      onChange={(e) => setUrgent(e.target.checked)}
-                    />
-                    Urgent Sick-Bay WhatsApp Alert
-                  </label>
-                </section>
-              </>
-            ) : null}
-
-            {activeBand === "primary" ? (
-              <>
-                <EmojiSection
-                  title="Academics"
-                  presets={PRIMARY_ACADEMIC_PRESETS}
-                  disabled={busy}
-                  onPick={(preset) =>
-                    void logCare(liveActive, preset.category, preset.action)
-                  }
-                />
-                <EmojiSection
-                  title="Wellness"
-                  presets={PRIMARY_WELLNESS_PRESETS}
-                  disabled={busy}
-                  onPick={(preset) =>
-                    void logCare(liveActive, preset.category, preset.action)
-                  }
-                />
-                <label className="mt-4 block space-y-1">
-                  <span className="text-sm font-semibold text-muted">
-                    Today&apos;s Homework Note
-                  </span>
-                  <input
-                    value={homeworkNote}
-                    onChange={(e) => setHomeworkNote(e.target.value)}
-                    className="field"
-                    placeholder="e.g. Math Exercise 4B"
-                  />
-                </label>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void saveHomeworkNote(liveActive)}
-                  className="tap mt-2 w-full rounded-2xl bg-[#3B0764] text-sm font-semibold text-white disabled:opacity-60"
-                >
-                  Save homework note
-                </button>
-              </>
-            ) : null}
-
-            {activeBand === "secondary" ? (
-              <>
-                <EmojiSection
-                  title="Attendance & Academics"
-                  presets={SECONDARY_ATTENDANCE_PRESETS}
-                  disabled={busy}
-                  onPick={(preset) =>
-                    void logCare(liveActive, preset.category, preset.action)
-                  }
-                />
-                <EmojiSection
-                  title="Conduct & Welfare"
-                  presets={SECONDARY_CONDUCT_PRESETS}
-                  disabled={busy}
-                  onPick={(preset) =>
-                    void logCare(liveActive, preset.category, preset.action)
-                  }
-                />
-                <button
-                  type="button"
-                  disabled={busy || isPickedUp(liveActive.custody_status)}
-                  onClick={() => void issueExeat(liveActive)}
-                  className="tap mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#F97316] text-sm font-bold text-white disabled:opacity-60"
-                >
-                  <DoorOpen className="h-4 w-4" />
-                  Issue Mid-Day Exeat Pass
-                </button>
-              </>
-            ) : null}
-
-            <label className="mt-4 block space-y-1">
-              <span className="text-sm font-semibold text-muted">
-                Custom note (optional)
-              </span>
-              <textarea
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                className="field min-h-[88px] py-3"
-                placeholder="Only type if you need to add extra detail"
-              />
-            </label>
-          </div>
+      {showBatchBar ? (
+        <div className="fixed inset-x-0 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 px-3 lg:bottom-4 lg:left-64">
+          <button
+            type="button"
+            onClick={openBatchDrawer}
+            className="tap mx-auto flex w-full max-w-3xl items-center justify-center rounded-2xl bg-[#F97316] px-4 text-sm font-extrabold text-white shadow-lg"
+          >
+            {selectedStudents.length} Students Selected — Add Update to All
+          </button>
         </div>
       ) : null}
-    </div>
-  );
-}
 
-function EmojiSection({
-  title,
-  presets,
-  disabled,
-  onPick,
-}: {
-  title: string;
-  presets: { emoji: string; label: string; action: string; category: CareCategory }[];
-  disabled: boolean;
-  onPick: (preset: {
-    emoji: string;
-    label: string;
-    action: string;
-    category: CareCategory;
-  }) => void;
-}) {
-  return (
-    <section className="mt-4 space-y-2">
-      <h3 className="text-sm font-bold uppercase tracking-wide text-muted">{title}</h3>
-      <div className="grid grid-cols-2 gap-2">
-        {presets.map((preset) => (
-          <button
-            key={preset.label}
-            type="button"
-            disabled={disabled}
-            onClick={() => onPick(preset)}
-            className="tap flex min-h-[72px] flex-col items-center justify-center rounded-2xl bg-[#FFF7ED] px-2 text-center shadow-sm ring-1 ring-[#F97316]/20 disabled:opacity-60"
-          >
-            <span className="text-2xl leading-none">{preset.emoji}</span>
-            <span className="mt-1 text-xs font-bold text-[#3B0764]">{preset.label}</span>
-          </button>
-        ))}
-      </div>
-    </section>
+      {drawerStudents.length > 0 ? (
+        <TeacherLogDrawer
+          key={drawerStudents.map((student) => student.id).join("-")}
+          open
+          band={drawerBand}
+          students={drawerStudents}
+          careLogs={careLogs}
+          busy={busy}
+          allowExeat={
+            drawerBand === "secondary" &&
+            !isPickedUp(liveActive?.custody_status || "")
+          }
+          onClose={() => {
+            setActive(null);
+            setBatchOpen(false);
+          }}
+          onSave={saveDraft}
+          onExeat={liveActive ? () => issueExeat(liveActive) : undefined}
+        />
+      ) : null}
+    </div>
   );
 }

@@ -83,14 +83,23 @@ export function billingBreakdown(students: Array<{
   };
 }
 
+export const PAYSTACK_MISSING_SECRET_MESSAGE =
+  "Add PAYSTACK_SECRET_KEY in Vercel Environment Variables so ParentEase can start Paystack checkout.";
+
 export function paystackConfigured(): boolean {
   const key = process.env.PAYSTACK_SECRET_KEY?.trim() || "";
+  return Boolean(key) && !key.includes("YOUR_PAYSTACK");
+}
+
+export function paystackPublicKeyConfigured(): boolean {
+  const key = process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY?.trim() || "";
   return Boolean(key) && !key.includes("YOUR_PAYSTACK");
 }
 
 export type BillingSummary = ReturnType<typeof billingBreakdown> & {
   schoolName: string;
   paystackReady: boolean;
+  paystackPublicReady: boolean;
   invoices: Array<{
     id: string;
     reference: string;

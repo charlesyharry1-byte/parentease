@@ -31,13 +31,12 @@ export async function loadBillingSummary(): Promise<BillingSummary> {
 }
 
 export async function startSchoolSubscriptionPayment(): Promise<{
-  mode: "paystack" | "test";
-  authorizationUrl?: string;
+  authorization_url: string;
   reference?: string;
-  summary?: BillingSummary;
-  invoice?: SubscriptionInvoice;
+  amount?: number;
+  amountInKobo?: number;
 }> {
-  return apiRequest("/api/admin/billing/pay", { method: "POST" });
+  return apiRequest("/api/admin/billing/initialize", { method: "POST" });
 }
 
 export async function verifySchoolSubscriptionPayment(reference: string): Promise<{

@@ -54,7 +54,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 The browser never talks to Supabase directly. Authenticated Next.js API routes use the server-only service role client, read the signed `parentease_session` cookie, and filter every query by `school_id`. Parent routes only return children, logs, and bus trips that match the logged-in WhatsApp number.
 
-On Vercel, set `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET`, and `CRON_SECRET`. Keep `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET`, `CRON_SECRET`, and `PAYSTACK_SECRET_KEY` server-only. If `PAYSTACK_SECRET_KEY` is blank, `/admin/billing` uses instant test settlement.
+On Vercel, set `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET`, `CRON_SECRET`, `PAYSTACK_SECRET_KEY`, and `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY`. Keep `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET`, `CRON_SECRET`, and `PAYSTACK_SECRET_KEY` server-only. `/admin/billing` starts Paystack checkout for the school’s unpaid termly ParentEase bill.
 
 ## Daily cron jobs
 

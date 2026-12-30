@@ -2,10 +2,11 @@ import "server-only";
 
 import { formatNaira } from "./format";
 import { missingColumn, missingRelation } from "./mappers";
-import { loadSchoolProfile, listStudentsForSession } from "./server-db";
+import { loadSchoolProfile, listStaff, listStudentsForSession } from "./server-db";
 import {
   billingBreakdown,
   paystackConfigured,
+  paystackPublicKeyConfigured,
   type BillingSummary,
 } from "./subscription";
 import { getSupabaseServer } from "./supabaseServer";
@@ -90,7 +91,7 @@ async function fallbackInvoiceFromSchool(
       amount: breakdown.totalPaid || breakdown.totalDue,
       standard_count: breakdown.standardCount,
       bus_count: breakdown.busCount,
-      payment_mode: "test",
+      payment_mode: "paystack",
       status: "paid",
       created_at: paidAt,
       receipt_html: receiptHtml({
@@ -99,7 +100,7 @@ async function fallbackInvoiceFromSchool(
         amount: breakdown.totalPaid || breakdown.totalDue,
         standardCount: breakdown.standardCount,
         busCount: breakdown.busCount,
-        paymentMode: "test",
+        paymentMode: "paystack",
         paidAt,
       }),
     },
@@ -151,15 +152,59 @@ export async function loadBillingSummary(
     ...billingBreakdown(students),
     schoolName: profile.school_name,
     paystackReady: paystackConfigured(),
+    paystackPublicReady: paystackPublicKeyConfigured(),
     invoices,
   };
 }
 
+export function unpaidStudents(students: Student[]): Student[] {
+  return students.filter((student) => student.subscription_paid === false);
+}
+
+export function unpaidAmountNaira(students: Student[]): number {
+  return unpaidStudents(students).reduce(
+    (sum, student) =>
+      sum +
+      (student.subscription_fee ||
+        (student.uses_school_bus ? 8000 : 5000)),
+    0,
+  );
+}
+
+export async function resolveAdminBillingEmail(
+  session: SessionPayload,
+): Promise<string> {
+  try {
+    const staff = await listStaff(session);
+    const match =
+      staff.find((item) => item.id === session.userId) ||
+      staff.find((item) => item.role === "admin");
+    const email = match?.email?.trim() || "";
+    if (email.includes("@")) return email;
+  } catch {
+    // Fall through to the school billing inbox.
+  }
+  return "billing@fortlandacademy.ng";
+}
+
+export function requestOrigin(request: Request): string {
+  const forwardedHost = request.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim();
+  const forwardedProto = request.headers
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim();
+  if (forwardedHost) {
+    return `${forwardedProto || "https"}://${forwardedHost}`;
+  }
+  return new URL(request.url).origin;
+}
+
 async function markUnpaidStudentsPaid(session: SessionPayload): Promise<Student[]> {
   const students = await listStudentsForSession(session);
-  const unpaidIds = students
-    .filter((student) => !student.subscription_paid)
-    .map((student) => student.id);
+  const unpaidIds = unpaidStudents(students).map((student) => student.id);
   if (unpaidIds.length === 0) return students;
   const supabase = getSupabaseServer();
   const { error } = await supabase
@@ -248,22 +293,25 @@ export async function settleSchoolSubscription(
     }
     throw new Error("This term’s ParentEase subscription is already settled.");
   }
+  const unpaid = unpaidStudents(await listStudentsForSession(session));
+  const unpaidStandardCount = unpaid.filter((student) => !student.uses_school_bus).length;
+  const unpaidBusCount = unpaid.filter((student) => student.uses_school_bus).length;
   await markUnpaidStudentsPaid(session);
   const paidAt = new Date().toISOString();
   const html = receiptHtml({
     schoolName: before.schoolName,
     reference: input.reference,
     amount: before.balanceDue,
-    standardCount: before.standardCount,
-    busCount: before.busCount,
+    standardCount: unpaidStandardCount,
+    busCount: unpaidBusCount,
     paymentMode: input.paymentMode,
     paidAt,
   });
   const invoice = await saveInvoice(session, {
     reference: input.reference,
     amount: before.balanceDue,
-    standardCount: before.standardCount,
-    busCount: before.busCount,
+    standardCount: unpaidStandardCount,
+    busCount: unpaidBusCount,
     paymentMode: input.paymentMode,
     receiptHtml: html,
   });
@@ -273,10 +321,10 @@ export async function settleSchoolSubscription(
 
 export async function initializePaystackPayment(input: {
   email: string;
-  amountNaira: number;
-  reference: string;
+  amountInKobo: number;
   callbackUrl: string;
   schoolId: string;
+  studentIds: string[];
 }): Promise<{ authorizationUrl: string; reference: string }> {
   const secret = process.env.PAYSTACK_SECRET_KEY?.trim() || "";
   const response = await fetch("https://api.paystack.co/transaction/initialize", {
@@ -287,12 +335,12 @@ export async function initializePaystackPayment(input: {
     },
     body: JSON.stringify({
       email: input.email,
-      amount: Math.round(input.amountNaira * 100),
-      reference: input.reference,
+      amount: input.amountInKobo,
+      currency: "NGN",
       callback_url: input.callbackUrl,
       metadata: {
         school_id: input.schoolId,
-        product: "parentease_term_subscription",
+        student_ids: input.studentIds,
       },
     }),
   });
@@ -306,11 +354,38 @@ export async function initializePaystackPayment(input: {
   }
   return {
     authorizationUrl: payload.data.authorization_url,
-    reference: payload.data.reference || input.reference,
+    reference: payload.data.reference || "",
   };
 }
 
-export async function verifyPaystackPayment(reference: string): Promise<boolean> {
+export type PaystackVerification = {
+  ok: boolean;
+  status: string;
+  amountKobo: number;
+  currency: string;
+  paidAt: string;
+  reference: string;
+  schoolId: string;
+};
+
+function metadataSchoolId(raw: unknown): string {
+  if (!raw) return "";
+  if (typeof raw === "string") {
+    try {
+      return metadataSchoolId(JSON.parse(raw));
+    } catch {
+      return "";
+    }
+  }
+  if (typeof raw === "object" && raw && "school_id" in raw) {
+    return String((raw as { school_id?: unknown }).school_id ?? "").trim();
+  }
+  return "";
+}
+
+export async function verifyPaystackPayment(
+  reference: string,
+): Promise<PaystackVerification> {
   const secret = process.env.PAYSTACK_SECRET_KEY?.trim() || "";
   const response = await fetch(
     `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
@@ -321,7 +396,26 @@ export async function verifyPaystackPayment(reference: string): Promise<boolean>
   );
   const payload = (await response.json()) as {
     status?: boolean;
-    data?: { status?: string };
+    message?: string;
+    data?: {
+      status?: string;
+      amount?: number;
+      currency?: string;
+      paid_at?: string;
+      paidAt?: string;
+      reference?: string;
+      metadata?: unknown;
+    };
   };
-  return Boolean(response.ok && payload.status && payload.data?.status === "success");
+  const data = payload.data;
+  const status = String(data?.status ?? "");
+  return {
+    ok: Boolean(response.ok && payload.status && status === "success"),
+    status,
+    amountKobo: Number(data?.amount ?? 0),
+    currency: String(data?.currency ?? ""),
+    paidAt: String(data?.paid_at || data?.paidAt || new Date().toISOString()),
+    reference: String(data?.reference || reference),
+    schoolId: metadataSchoolId(data?.metadata),
+  };
 }

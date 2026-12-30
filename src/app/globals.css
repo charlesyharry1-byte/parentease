@@ -215,4 +215,15 @@ textarea {
     min-height: 66mm;
     box-shadow: none !important;
   }
+
+  body.printing-term-receipt > *:not(#print-term-receipt) {
+    display: none !important;
+  }
+
+  body.printing-term-receipt #print-term-receipt {
+    display: block !important;
+    position: static;
+    background: white;
+    padding: 0;
+  }
 }

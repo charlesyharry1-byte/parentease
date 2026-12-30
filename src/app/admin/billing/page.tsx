@@ -1,17 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { Download, Wallet } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Download, Printer, Wallet, X } from "lucide-react";
 import { LoadingState } from "@/components/LoadingState";
-import { formatNaira } from "@/lib/format";
+import { formatDateTime, formatNaira } from "@/lib/format";
 import { tapHaptic } from "@/lib/session";
 import {
   loadBillingSummary,
   startSchoolSubscriptionPayment,
   verifySchoolSubscriptionPayment,
 } from "@/lib/admin-client";
-import type { BillingSummary } from "@/lib/subscription";
+import {
+  PAYSTACK_MISSING_SECRET_MESSAGE,
+  type BillingSummary,
+} from "@/lib/subscription";
 import type { SubscriptionInvoice } from "@/lib/types";
 
 function downloadReceipt(invoice: SubscriptionInvoice) {
@@ -29,29 +32,41 @@ function downloadReceipt(invoice: SubscriptionInvoice) {
   URL.revokeObjectURL(url);
 }
 
+function printReceipt() {
+  document.body.classList.add("printing-term-receipt");
+  window.print();
+  window.setTimeout(() => {
+    document.body.classList.remove("printing-term-receipt");
+  }, 300);
+}
+
 export default function AdminBillingPage() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [invoice, setInvoice] = useState<SubscriptionInvoice | null>(null);
+  const [receiptOpen, setReceiptOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function refreshSummary() {
-    const next = await loadBillingSummary();
-    setSummary(next);
-    if (!invoice && next.invoices[0]) setInvoice(next.invoices[0]);
-  }
-
   useEffect(() => {
     let cancelled = false;
-    const reference = searchParams.get("reference")?.trim();
+    const reference =
+      searchParams.get("reference")?.trim() ||
+      searchParams.get("trxref")?.trim() ||
+      "";
+
     void (async () => {
       try {
         if (reference) {
+          setBusy(true);
           const settled = await verifySchoolSubscriptionPayment(reference);
           if (cancelled) return;
           setSummary(settled.summary);
           setInvoice(settled.invoice);
+          setReceiptOpen(true);
+          setError(null);
+          router.replace("/admin/billing");
           return;
         }
         const next = await loadBillingSummary();
@@ -72,33 +87,34 @@ export default function AdminBillingPage() {
             // Keep the original error.
           }
         }
+      } finally {
+        if (!cancelled) setBusy(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [searchParams]);
+  }, [router, searchParams]);
 
   async function onPay() {
     tapHaptic();
     setBusy(true);
     setError(null);
     try {
-      const result = await startSchoolSubscriptionPayment();
-      if (result.mode === "paystack" && result.authorizationUrl) {
-        window.location.href = result.authorizationUrl;
-        return;
+      if (summary && !summary.paystackReady) {
+        throw new Error(PAYSTACK_MISSING_SECRET_MESSAGE);
       }
-      if (result.summary) setSummary(result.summary);
-      if (result.invoice) setInvoice(result.invoice);
-      await refreshSummary();
+      const result = await startSchoolSubscriptionPayment();
+      if (!result.authorization_url) {
+        throw new Error("Paystack did not return a checkout link.");
+      }
+      window.location.href = result.authorization_url;
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
           : "Could not settle the ParentEase subscription.",
       );
-    } finally {
       setBusy(false);
     }
   }
@@ -157,24 +173,36 @@ export default function AdminBillingPage() {
               {summary.paidCount} paid · {summary.unpaidCount} unpaid ·{" "}
               {summary.studentCount} children on the live register
             </p>
-            <p className="rounded-2xl bg-[#F8F5FF] px-3 py-3 text-sm text-[#3B0764]">
-              {summary.paystackReady
-                ? "Paystack is configured. The school admin completes checkout, then ParentEase marks unpaid students as paid for the term."
-                : "Paystack keys are blank, so Pay School Subscription uses instant test settlement."}
-            </p>
-            <button
-              type="button"
-              disabled={busy || summary.balanceDue <= 0}
-              onClick={() => void onPay()}
-              className="tap flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0D9488] font-semibold text-white disabled:opacity-60"
-            >
-              <Wallet className="h-4 w-4" />
-              {busy
-                ? "Processing…"
-                : summary.balanceDue <= 0
-                  ? "Term subscription settled"
-                  : "Pay School Subscription (Paystack)"}
-            </button>
+            {!summary.paystackReady ? (
+              <p className="rounded-2xl bg-amber-50 px-3 py-3 text-sm text-amber-900">
+                {PAYSTACK_MISSING_SECRET_MESSAGE}
+              </p>
+            ) : (
+              <p className="rounded-2xl bg-[#F8F5FF] px-3 py-3 text-sm text-[#3B0764]">
+                Paystack checkout supports Card, Bank Transfer, and USSD. After payment,
+                ParentEase marks unpaid students as paid for the term.
+              </p>
+            )}
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              {summary.paystackReady ? (
+                <span className="inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 sm:order-2">
+                  Paystack Test Gateway Ready
+                </span>
+              ) : null}
+              <button
+                type="button"
+                disabled={busy || summary.balanceDue <= 0}
+                onClick={() => void onPay()}
+                className="tap flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0D9488] font-semibold text-white disabled:opacity-60 sm:order-1 sm:flex-1"
+              >
+                <Wallet className="h-4 w-4" />
+                {busy
+                  ? "Processing…"
+                  : summary.balanceDue <= 0
+                    ? "Term subscription settled"
+                    : "Pay School Subscription (Paystack)"}
+              </button>
+            </div>
           </section>
 
           {invoice ? (
@@ -197,6 +225,67 @@ export default function AdminBillingPage() {
             </section>
           ) : null}
         </>
+      ) : null}
+
+      {receiptOpen && invoice && summary ? (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#1a1630]/55 p-3 sm:items-center">
+          <div
+            id="print-term-receipt"
+            className="w-full max-w-lg rounded-[1.5rem] bg-white p-5 shadow-xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-emerald-700">
+                  Payment verified
+                </p>
+                <h2 className="mt-1 text-xl font-extrabold text-emerald-800">
+                  Payment Verified — Official ParentEase Termly Receipt
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReceiptOpen(false)}
+                className="no-print rounded-full bg-slate-100 p-2 text-slate-600"
+                aria-label="Close receipt"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-4 space-y-2 rounded-2xl bg-emerald-50 p-4 text-sm text-emerald-950">
+              <p>
+                <span className="font-semibold">School:</span> {summary.schoolName}
+              </p>
+              <p>
+                <span className="font-semibold">Paystack reference:</span>{" "}
+                {invoice.reference}
+              </p>
+              <p>
+                <span className="font-semibold">Date:</span>{" "}
+                {formatDateTime(invoice.created_at)}
+              </p>
+              <p>
+                <span className="font-semibold">Standard tier:</span>{" "}
+                {invoice.standard_count} × ₦5,000 ={" "}
+                {formatNaira(invoice.standard_count * 5000)}
+              </p>
+              <p>
+                <span className="font-semibold">Bus tier:</span> {invoice.bus_count} ×
+                ₦8,000 = {formatNaira(invoice.bus_count * 8000)}
+              </p>
+              <p className="text-base font-extrabold">
+                Total paid {formatNaira(invoice.amount)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => printReceipt()}
+              className="tap no-print mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0D9488] font-semibold text-white"
+            >
+              <Printer className="h-4 w-4" />
+              Print / Save Receipt
+            </button>
+          </div>
+        </div>
       ) : null}
     </div>
   );

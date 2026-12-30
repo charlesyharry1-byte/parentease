@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BookOpen } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
+import { ParentAlertPreferences } from "@/components/parent/ParentAlertPreferences";
 import { classBand } from "@/lib/class-level";
 import { useData } from "@/lib/data-context";
 import { formatDateTime, isToday } from "@/lib/format";
@@ -127,6 +128,8 @@ export default function ParentDigestsPage() {
           </section>
         ))
       )}
+
+      <ParentAlertPreferences />
     </div>
   );
 }

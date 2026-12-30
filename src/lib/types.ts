@@ -53,6 +53,7 @@ export type Student = {
   last_custody_at: string | null;
   active_pickup_pass: PickupPass | null;
   can_self_dismiss: boolean;
+  alert_channel_preference: "in_app_only" | "in_app_and_sms";
   created_at: string;
 };
 

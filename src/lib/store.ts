@@ -4,6 +4,10 @@ import { deriveCustodyFromScans } from "./custody";
 import { todayISODate } from "./format";
 import type { SchoolProfile } from "./school-profile";
 import type {
+  AlertChannelPreference,
+  ParentNotification,
+} from "./parent-notifications";
+import type {
   BulkStudentInput,
   BusTrip,
   CareLog,
@@ -235,6 +239,34 @@ export async function listStudentCareLogs(studentId: string): Promise<CareLog[]>
 export async function listParentChildren(): Promise<Student[]> {
   const data = await apiRequest<{ students: Student[] }>("/api/parent/children");
   return data.students;
+}
+
+export async function listParentNotifications(): Promise<{
+  notifications: ParentNotification[];
+  alert_channel_preference: AlertChannelPreference;
+  children: Array<{
+    id: string;
+    full_name: string;
+    alert_channel_preference: AlertChannelPreference;
+  }>;
+}> {
+  return apiRequest("/api/parent/notifications");
+}
+
+export async function saveParentAlertPreference(
+  preference: AlertChannelPreference,
+  studentId?: string,
+): Promise<{
+  students: Student[];
+  alert_channel_preference: AlertChannelPreference;
+}> {
+  return apiRequest("/api/parent/alert-preferences", {
+    method: "POST",
+    body: JSON.stringify({
+      alert_channel_preference: preference,
+      student_id: studentId,
+    }),
+  });
 }
 
 export async function listParentStudentLogs(

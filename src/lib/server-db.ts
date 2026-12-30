@@ -37,6 +37,14 @@ import {
   normalizeSchoolProfile,
   type SchoolProfile,
 } from "./school-profile";
+import {
+  notificationFromCare,
+  notificationFromScan,
+  normalizeAlertChannelPreference,
+  type AlertChannelPreference,
+  type ParentNotification,
+} from "./parent-notifications";
+import { dispatchParentAlert } from "./parent-notify";
 import { getSupabaseServer } from "./supabaseServer";
 import { toAppRole, toDbRole, type SessionPayload } from "./auth-token";
 import type {
@@ -363,7 +371,13 @@ export async function updateStudentForSession(
   delete fallbackPatch.last_custody_time;
   delete fallbackPatch.active_pickup_pass;
   delete fallbackPatch.can_self_dismiss;
+  delete fallbackPatch.alert_channel_preference;
   if (Object.keys(fallbackPatch).length === 0) {
+    if ("alert_channel_preference" in patch) {
+      throw new Error(
+        "Run the latest schema.sql so parent alert preferences can be saved.",
+      );
+    }
     return getStudentForSession(session, id);
   }
   const fallback = await supabase
@@ -379,7 +393,7 @@ export async function updateStudentForSession(
 
 async function selectScanLogs(
   session: SessionPayload,
-  filter?: { studentId?: string; todayOnly?: boolean },
+  filter?: { studentId?: string; todayOnly?: boolean; since?: string },
 ): Promise<ScanLog[]> {
   const allowedIds =
     session.role === "parent" ? await parentStudentIds(session) : null;
@@ -397,6 +411,7 @@ async function selectScanLogs(
   if (filter?.studentId) query = query.eq("student_id", filter.studentId);
   if (allowedIds) query = query.in("student_id", allowedIds);
   if (filter?.todayOnly) query = query.gte("created_at", startOfTodayISO());
+  else if (filter?.since) query = query.gte("created_at", filter.since);
   const joined = await query;
   if (!joined.error) {
     return ((joined.data ?? []) as ScanRow[]).map(mapScan);
@@ -410,6 +425,7 @@ async function selectScanLogs(
   if (filter?.studentId) fallback = fallback.eq("student_id", filter.studentId);
   if (allowedIds) fallback = fallback.in("student_id", allowedIds);
   if (filter?.todayOnly) fallback = fallback.gte("created_at", startOfTodayISO());
+  else if (filter?.since) fallback = fallback.gte("created_at", filter.since);
   const plain = await fallback;
   if (plain.error) raise(plain.error);
   return ((plain.data ?? []) as ScanRow[]).map(mapScan);
@@ -417,7 +433,7 @@ async function selectScanLogs(
 
 async function selectCareLogs(
   session: SessionPayload,
-  filter?: { studentId?: string; todayOnly?: boolean },
+  filter?: { studentId?: string; todayOnly?: boolean; since?: string },
 ): Promise<CareLog[]> {
   const allowedIds =
     session.role === "parent" ? await parentStudentIds(session) : null;
@@ -435,6 +451,7 @@ async function selectCareLogs(
   if (filter?.studentId) query = query.eq("student_id", filter.studentId);
   if (allowedIds) query = query.in("student_id", allowedIds);
   if (filter?.todayOnly) query = query.gte("created_at", startOfTodayISO());
+  else if (filter?.since) query = query.gte("created_at", filter.since);
   const joined = await query;
   if (!joined.error) {
     return ((joined.data ?? []) as CareRow[]).map(mapCare);
@@ -448,6 +465,7 @@ async function selectCareLogs(
   if (filter?.studentId) fallback = fallback.eq("student_id", filter.studentId);
   if (allowedIds) fallback = fallback.in("student_id", allowedIds);
   if (filter?.todayOnly) fallback = fallback.gte("created_at", startOfTodayISO());
+  else if (filter?.since) fallback = fallback.gte("created_at", filter.since);
   const plain = await fallback;
   if (plain.error) raise(plain.error);
   return ((plain.data ?? []) as CareRow[]).map(mapCare);
@@ -485,19 +503,34 @@ export async function addScanLog(
     student_id: input.student_id,
     event_type: input.action,
     picked_up_by: input.picked_up_by ?? null,
-    alert_status: "WhatsApp Sent",
+    alert_status: "In-App Alert",
   };
   const { data, error } = await supabase
     .from("scan_logs")
     .insert(payload)
     .select("*, students(full_name)")
     .single();
+  let log: ScanLog;
   if (error) {
     const fallback = await supabase.from("scan_logs").insert(payload).select("*").single();
     if (fallback.error) raise(fallback.error);
-    return mapScan(fallback.data as ScanRow);
+    log = mapScan(fallback.data as ScanRow);
+  } else {
+    log = mapScan(data as ScanRow);
   }
-  return mapScan(data as ScanRow);
+
+  try {
+    const student = await getStudentForSession(session, input.student_id);
+    const notified = await dispatchParentAlert({
+      schoolId: String(session.schoolId),
+      student,
+      message: `${student.full_name} custody update`,
+      scanLogId: log.id,
+    });
+    return { ...log, alert_status: notified.alertStatus };
+  } catch {
+    return log;
+  }
 }
 
 function staffName(session: SessionPayload, fallback: string): string {
@@ -741,12 +774,31 @@ export async function addCareLogs(
     .insert(payloads)
     .select("*, students(full_name)");
   if (!error) {
-    return ((data ?? []) as CareRow[]).map(mapCare);
+    const logs = ((data ?? []) as CareRow[]).map(mapCare);
+    await notifyCareLogs(session, logs);
+    return logs;
   }
 
   const fallback = await supabase.from("care_logs").insert(payloads).select("*");
   if (fallback.error) raise(fallback.error);
-  return ((fallback.data ?? []) as CareRow[]).map(mapCare);
+  const logs = ((fallback.data ?? []) as CareRow[]).map(mapCare);
+  await notifyCareLogs(session, logs);
+  return logs;
+}
+
+async function notifyCareLogs(session: SessionPayload, logs: CareLog[]): Promise<void> {
+  for (const log of logs) {
+    try {
+      const student = await getStudentForSession(session, log.student_id);
+      await dispatchParentAlert({
+        schoolId: String(session.schoolId),
+        student,
+        message: `${student.full_name} care update`,
+      });
+    } catch {
+      // In-app polling still delivers the care log if notify bookkeeping fails.
+    }
+  }
 }
 
 export async function generatePickupOtp(
@@ -808,6 +860,72 @@ export async function setSelfDismiss(
   return updateStudentForSession(session, studentId, {
     can_self_dismiss: canSelfDismiss,
   });
+}
+
+export async function listParentNotifications(
+  session: SessionPayload,
+): Promise<{
+  notifications: ParentNotification[];
+  alert_channel_preference: AlertChannelPreference;
+  children: Array<{
+    id: string;
+    full_name: string;
+    alert_channel_preference: AlertChannelPreference;
+  }>;
+}> {
+  const students = await listStudentsForSession(session);
+  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const [scanLogs, careLogs] = await Promise.all([
+    selectScanLogs(session, { since }),
+    selectCareLogs(session, { since }),
+  ]);
+  const byId = new Map(students.map((student) => [student.id, student]));
+  const notifications = [
+    ...scanLogs.flatMap((log) => {
+      const student = byId.get(log.student_id);
+      return student ? [notificationFromScan(log, student)] : [];
+    }),
+    ...careLogs.flatMap((log) => {
+      const student = byId.get(log.student_id);
+      return student ? [notificationFromCare(log, student)] : [];
+    }),
+  ].sort((a, b) => b.created_at.localeCompare(a.created_at));
+
+  const children = students.map((student) => ({
+    id: student.id,
+    full_name: student.full_name,
+    alert_channel_preference: normalizeAlertChannelPreference(
+      student.alert_channel_preference,
+    ),
+  }));
+  const alert_channel_preference =
+    children[0]?.alert_channel_preference ?? "in_app_and_sms";
+
+  return { notifications, alert_channel_preference, children };
+}
+
+export async function setParentAlertChannelPreference(
+  session: SessionPayload,
+  preference: AlertChannelPreference,
+  studentId?: string,
+): Promise<Student[]> {
+  const students = await listStudentsForSession(session);
+  const targets = studentId
+    ? students.filter((student) => student.id === studentId)
+    : students;
+  if (targets.length === 0) {
+    throw new Error("That student is not available for this school account.");
+  }
+  const next = normalizeAlertChannelPreference(preference);
+  const updated: Student[] = [];
+  for (const student of targets) {
+    updated.push(
+      await updateStudentForSession(session, student.id, {
+        alert_channel_preference: next,
+      }),
+    );
+  }
+  return updated;
 }
 
 export async function listStaff(session: SessionPayload): Promise<StaffAccount[]> {

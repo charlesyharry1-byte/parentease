@@ -15,6 +15,7 @@ import {
   type ScanRow,
   type StudentRow,
 } from "./mappers";
+import { dispatchParentAlert } from "./parent-notify";
 import { loadSchoolProfile } from "./server-db";
 import { writeSchoolProfile } from "./school-profile";
 import { getSupabaseServer } from "./supabaseServer";
@@ -171,6 +172,21 @@ async function insertCareLogs(
   const payloads = rows.map((row) => ({ ...row, school_id: schoolId }));
   const { error } = await supabase.from("care_logs").insert(payloads);
   if (error) raise(error);
+  const students = await listSchoolStudents(schoolId);
+  const byId = new Map(students.map((student) => [student.id, student]));
+  for (const row of rows) {
+    const student = byId.get(row.student_id);
+    if (!student) continue;
+    try {
+      await dispatchParentAlert({
+        schoolId,
+        student,
+        message: row.notes,
+      });
+    } catch {
+      // Cron still records the care log if notify bookkeeping fails.
+    }
+  }
   return payloads.length;
 }
 

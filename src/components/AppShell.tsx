@@ -5,6 +5,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { LogOut } from "lucide-react";
 import { ParentEaseLogo } from "./ParentEaseLogo";
+import {
+  ParentNotificationBell,
+  ParentNotificationProvider,
+} from "./parent/ParentNotificationCenter";
 import { ToastHost } from "./ToastHost";
 import { WhatsAppPreview } from "./WhatsAppPreview";
 import { ROLE_HOME, ROLE_LABELS } from "@/lib/constants";
@@ -81,7 +85,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return <div className="min-h-dvh bg-[#F8F5FF]" />;
   }
 
-  return (
+  const shell = (
     <div className="min-h-dvh bg-[#F8F5FF] text-ink lg:bg-[#F4F0FF]">
       {signedIn && session && !moduleLayoutOwnsNav ? (
         <aside className="no-print fixed inset-y-0 left-0 z-40 hidden w-64 flex-col bg-gradient-to-b from-[#2E1065] to-[#4C1D95] px-5 py-6 text-white lg:flex">
@@ -133,14 +137,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <ParentEaseLogo variant="neutral" />
             </Link>
             {signedIn ? (
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="tap inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 text-xs font-semibold text-white"
-              >
-                <LogOut className="h-4 w-4" />
-                Switch Role
-              </button>
+              <div className="flex items-center gap-2">
+                {session?.role === "parent" ? <ParentNotificationBell /> : null}
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="tap inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 text-xs font-semibold text-white"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Switch Role
+                </button>
+              </div>
             ) : (
               <span className="rounded-full bg-[#10B981] px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-white">
                 {loading ? "Syncing" : "Live"}
@@ -187,6 +194,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </Link>
             )}
             <div className="flex items-center gap-3">
+              {signedIn && session?.role === "parent" ? (
+                <ParentNotificationBell tone="dark" />
+              ) : null}
               <span className="rounded-full bg-[#0D9488] px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-white">
                 {loading ? "Syncing" : "Live desk"}
               </span>
@@ -255,4 +265,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <ToastHost />
     </div>
   );
+
+  if (signedIn && session?.role === "parent") {
+    return <ParentNotificationProvider>{shell}</ParentNotificationProvider>;
+  }
+
+  return shell;
 }

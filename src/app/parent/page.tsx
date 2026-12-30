@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Phone, QrCode } from "lucide-react";
 import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
+import { ParentAlertPreferences } from "@/components/parent/ParentAlertPreferences";
 import { ParentEaseLogo } from "@/components/ParentEaseLogo";
 import { custodyBanner, isOnSchoolBus, isSignedOffBus } from "@/lib/custody";
 import { formatCoord, secondsAgo } from "@/lib/bus-gps";
@@ -233,6 +234,8 @@ export default function ParentLivePage() {
           </ol>
         )}
       </section>
+
+      <ParentAlertPreferences />
     </div>
   );
 }

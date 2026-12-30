@@ -31,7 +31,9 @@ alter table public.students add column if not exists last_custody_at timestamptz
 alter table public.students add column if not exists active_pickup_pass jsonb;
 alter table public.students add column if not exists can_self_dismiss boolean default false;
 alter table public.students add column if not exists school_id uuid;
+alter table public.students add column if not exists alert_channel_preference text default 'in_app_and_sms';
 -- ALTER TABLE students ADD COLUMN IF NOT EXISTS can_self_dismiss BOOLEAN DEFAULT FALSE;
+-- ALTER TABLE students ADD COLUMN IF NOT EXISTS alert_channel_preference TEXT DEFAULT 'in_app_and_sms';
 
 create index if not exists students_parent_whatsapp_idx
   on public.students (parent_whatsapp);

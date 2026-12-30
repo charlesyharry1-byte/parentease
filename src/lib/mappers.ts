@@ -33,6 +33,7 @@ export type StudentRow = {
   last_custody_time?: string | null;
   active_pickup_pass?: unknown;
   can_self_dismiss?: boolean | null;
+  alert_channel_preference?: string | null;
   school_id?: string | null;
   created_at: string;
 };
@@ -231,6 +232,10 @@ export function mapStudent(row: StudentRow): Student {
     last_custody_at: row.last_custody_at ?? row.last_custody_time ?? null,
     active_pickup_pass: parsePickupPass(row.active_pickup_pass),
     can_self_dismiss: asBoolean(row.can_self_dismiss),
+    alert_channel_preference:
+      row.alert_channel_preference === "in_app_only"
+        ? "in_app_only"
+        : "in_app_and_sms",
     created_at: String(row.created_at),
   };
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = "parentease-shell-v2";
+const CACHE_NAME = "parentease-shell-v3";
 const PRECACHE_URLS = [
   "/",
   "/manifest.webmanifest",
@@ -93,6 +93,48 @@ async function navigationHandler(request) {
     });
   }
 }
+
+self.addEventListener("push", (event) => {
+  let payload = { title: "ParentEase", body: "You have a new school update.", url: "/parent" };
+  try {
+    const data = event.data ? event.data.json() : null;
+    if (data && typeof data === "object") {
+      payload = {
+        title: data.title || payload.title,
+        body: data.body || data.banner || payload.body,
+        url: data.url || "/parent",
+      };
+    }
+  } catch (error) {
+    const text = event.data ? event.data.text() : "";
+    if (text) payload.body = text;
+  }
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: "/icons/icon-192x192.png",
+      badge: "/icons/icon-192x192.png",
+      data: { url: payload.url },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = event.notification.data?.url || "/parent";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ("focus" in client) {
+          client.navigate?.(url);
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(url);
+      return undefined;
+    }),
+  );
+});
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;

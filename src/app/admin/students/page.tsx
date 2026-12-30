@@ -10,7 +10,7 @@ import { SCAN_ACTION_LABELS } from "@/lib/constants";
 import { isSelfDismissEligible } from "@/lib/class-level";
 import { custodyTone } from "@/lib/custody";
 import { useData } from "@/lib/data-context";
-import { formatDateTime, formatNaira } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { tapHaptic } from "@/lib/session";
 import { listAdminStudentLogs } from "@/lib/admin-client";
 import { SECTIONS, type PickupPerson, type ScanLog, type Section, type Student } from "@/lib/types";
@@ -193,8 +193,10 @@ export default function AdminStudentsPage() {
                           : ""}
                       </p>
                       <p className="mt-1 text-xs text-muted">
-                        {student.subscription_tier} ·{" "}
-                        {student.subscription_paid ? "Paid" : "Unpaid"}
+                        {student.uses_school_bus
+                          ? "School Bus Pickup & Live Tracking"
+                          : "Standard"}{" "}
+                        · {student.subscription_paid ? "Paid" : "Unpaid"}
                       </p>
                     </div>
                     <span
@@ -208,9 +210,6 @@ export default function AdminStudentsPage() {
                     </span>
                   </div>
                 </button>
-                <p className="mt-2 text-sm">
-                  Termly subscription {formatNaira(student.subscription_fee)}
-                </p>
                 <button
                   type="button"
                   disabled={tierId === student.id}
@@ -228,8 +227,8 @@ export default function AdminStudentsPage() {
                   }`}
                 >
                   {student.uses_school_bus
-                    ? "Bus Tracking on · tap to switch to Standard ₦5,000"
-                    : "Standard tier · tap to add Bus Tracking ₦8,000"}
+                    ? "Bus Tracking on · tap to switch to Standard"
+                    : "Standard · tap to enable School Bus Pickup & Live Tracking"}
                 </button>
                 {isSelfDismissEligible(student.section) ? (
                   <button
@@ -368,23 +367,21 @@ function BusTierToggle({
   return (
     <div className="flex items-center justify-between py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50/70">
       <span className="min-w-0 truncate text-sm font-semibold">
-        School Bus & Live GPS
+        School Bus Pickup & Live Tracking
       </span>
       <div className="flex shrink-0 items-center gap-2">
         <span
-          className={`inline-flex w-[4.5rem] items-center justify-center rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
-            checked
-              ? "bg-emerald-50 text-emerald-700"
-              : "bg-slate-100 text-slate-600"
+          className={`inline-flex w-[4.25rem] items-center justify-end text-[11px] font-medium ${
+            checked ? "text-emerald-700" : "text-slate-500"
           }`}
         >
-          {checked ? "₦8,000" : "₦5,000"}
+          {checked ? "Enabled" : "Disabled"}
         </span>
         <button
           type="button"
           role="switch"
           aria-checked={checked}
-          aria-label="School Bus & Live GPS"
+          aria-label="School Bus Pickup & Live Tracking"
           disabled={disabled}
           onClick={() => {
             tapHaptic();
@@ -472,9 +469,14 @@ function StudentQueryDrawer({
         </div>
 
         <div className="space-y-2">
-          <Detail label="Current tier" value={student.uses_school_bus ? "Bus Tracking" : "Standard"} />
-          <Detail label="Subscription" value={student.subscription_tier} />
-          <Detail label="Termly bill" value={formatNaira(student.subscription_fee)} />
+          <Detail
+            label="Current tier"
+            value={
+              student.uses_school_bus
+                ? "School Bus Pickup & Live Tracking"
+                : "Standard"
+            }
+          />
           <Detail
             label="Payment status"
             value={student.subscription_paid ? "Paid" : "Unpaid"}

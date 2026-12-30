@@ -163,7 +163,9 @@ export function BulkStudentImport() {
                     <td className="px-3 py-2">{row.input.full_name || "—"}</td>
                     <td className="px-3 py-2">{row.input.class_section || "—"}</td>
                     <td className="px-3 py-2">
-                      {row.input.uses_school_bus ? "Bus ₦8,000" : "Standard ₦5,000"}
+                      {row.input.uses_school_bus
+                        ? "School Bus Pickup & Live Tracking"
+                        : "Standard"}
                     </td>
                     <td className="px-3 py-2 font-mono">
                       {row.input.parent_whatsapp || "—"}

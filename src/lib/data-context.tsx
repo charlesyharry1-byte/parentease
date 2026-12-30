@@ -359,8 +359,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
           await refresh();
           notify(
             usesSchoolBus
-              ? `${student.full_name} is now on Bus Tracking + Full Care (₦8,000/term).`
-              : `${student.full_name} is now on Standard Care & Gate (₦5,000/term).`,
+              ? `${student.full_name} now has School Bus Pickup & Live Tracking.`
+              : `${student.full_name} is now on Standard.`,
             "success",
           );
           return student;

@@ -1,0 +1,16 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/bus-sweep",
+      "schedule": "30 7 * * 1-5"
+    },
+    {
+      "path": "/api/cron/daily-digests",
+      "schedule": "0 14 * * 1-5"
+    },
+    {
+      "path": "/api/cron/midnight-reset",
+      "schedule": "59 22 * * *"
+    }
+  ]
+}

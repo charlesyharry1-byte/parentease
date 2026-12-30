@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Clock3,
   FileSpreadsheet,
   LayoutDashboard,
   ShieldCheck,
@@ -15,6 +16,7 @@ const ADMIN_NAV = [
   { href: "/admin/students", label: "Students", icon: Users },
   { href: "/admin/import", label: "Import", icon: FileSpreadsheet },
   { href: "/admin/staff", label: "Staff", icon: ShieldCheck },
+  { href: "/admin/cron", label: "Jobs", icon: Clock3 },
 ] as const;
 
 function isActive(pathname: string, href: string) {
@@ -55,7 +57,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <nav className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-white/70 bg-white/90 px-2 pb-[env(safe-area-inset-bottom)] pt-1 shadow-[0_-8px_24px_rgb(59_7_100_/_0.08)] backdrop-blur-xl lg:hidden">
-        <div className="grid grid-cols-4 px-1">
+        <div className="grid grid-cols-5 px-1">
           {ADMIN_NAV.map((item) => {
             const Icon = item.icon;
             const active = isActive(pathname, item.href);

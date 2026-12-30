@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { Building2, Trash2 } from "lucide-react";
+import { SafetySchedulersCard } from "@/components/admin/SafetySchedulersCard";
 import { LoadingState } from "@/components/LoadingState";
 import { STAFF_ROLES } from "@/lib/constants";
 import { useData } from "@/lib/data-context";
@@ -84,7 +85,7 @@ export default function AdminStaffPage() {
       />
 
       <form onSubmit={onStaffSubmit} className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm">
-        <h2 className="text-lg font-bold">Staff Accounts</h2>
+        <h2 className="text-lg font-bold">Staff PIN Accounts</h2>
         <input value={staffName} onChange={(e) => setStaffName(e.target.value)} className="field" placeholder="Staff full name" />
         <input value={staffEmail} onChange={(e) => setStaffEmail(e.target.value)} className="field" placeholder="Email" />
         <input value={staffPhone} onChange={(e) => setStaffPhone(e.target.value)} className="field" placeholder="Phone" inputMode="tel" />
@@ -127,6 +128,8 @@ export default function AdminStaffPage() {
           ))}
         </div>
       </form>
+
+      <SafetySchedulersCard />
     </div>
   );
 }

@@ -17,6 +17,7 @@ ParentEase is a role-based PWA-style desk for:
 | --- | --- |
 | `/` | Role login portal |
 | `/admin` | Proprietor control center |
+| `/admin/cron` | Manual test panel for the daily Vercel Cron jobs |
 | `/security` | Gate security |
 | `/driver` | School bus driver |
 | `/teacher` | Crèche and class teacher |
@@ -51,7 +52,19 @@ Open [http://localhost:3000](http://localhost:3000).
 
 The browser never talks to Supabase directly. Authenticated Next.js API routes use the server-only service role client, read the signed `parentease_session` cookie, and filter every query by `school_id`. Parent routes only return children, logs, and bus trips that match the logged-in WhatsApp number.
 
-On Vercel, set `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `AUTH_SECRET`. Keep `SUPABASE_SERVICE_ROLE_KEY` and `AUTH_SECRET` server-only.
+On Vercel, set `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET`, and `CRON_SECRET`. Keep `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET`, and `CRON_SECRET` server-only.
+
+## Daily cron jobs
+
+`vercel.json` schedules three production jobs in UTC, matching West Africa Time:
+
+| Job | WAT | UTC cron | Path |
+| --- | --- | --- | --- |
+| Morning bus sweep | 08:30, Monday–Friday | `30 7 * * 1-5` | `/api/cron/bus-sweep` |
+| Daily parent digests | 15:00, Monday–Friday | `0 14 * * 1-5` | `/api/cron/daily-digests` |
+| Midnight custody reset | 23:59 daily | `59 22 * * *` | `/api/cron/midnight-reset` |
+
+Vercel calls those routes with `Authorization: Bearer CRON_SECRET`. Admins can run a live test for their school from the Automated Safety Schedulers card on `/admin/staff`, or from `/admin/cron`.
 
 ## Stack
 

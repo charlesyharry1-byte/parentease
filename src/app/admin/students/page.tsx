@@ -13,10 +13,6 @@ import { useData } from "@/lib/data-context";
 import { formatDateTime, formatNaira } from "@/lib/format";
 import { tapHaptic } from "@/lib/session";
 import { listAdminStudentLogs } from "@/lib/admin-client";
-import {
-  BUS_SUBSCRIPTION_TIER,
-  STANDARD_SUBSCRIPTION_TIER,
-} from "@/lib/subscription";
 import { SECTIONS, type PickupPerson, type ScanLog, type Section, type Student } from "@/lib/types";
 
 const emptyPickup = (): PickupPerson => ({
@@ -277,13 +273,21 @@ export default function AdminStudentsPage() {
             <option key={item}>{item}</option>
           ))}
         </select>
-        <BusTierToggle
-          checked={usesSchoolBus}
-          onChange={setUsesSchoolBus}
-        />
-        {usesSchoolBus ? (
-          <input value={busRoute} onChange={(e) => setBusRoute(e.target.value)} className="field" placeholder="Bus route" />
-        ) : null}
+        <div className="grid gap-2">
+          <BusTierToggle
+            checked={usesSchoolBus}
+            onChange={setUsesSchoolBus}
+          />
+          <input
+            value={usesSchoolBus ? busRoute : ""}
+            onChange={(e) => setBusRoute(e.target.value)}
+            className={`field ${usesSchoolBus ? "opacity-100" : "opacity-50 pointer-events-none"}`}
+            placeholder={usesSchoolBus ? "Bus route" : "Enable bus toggle to assign route"}
+            disabled={!usesSchoolBus}
+            tabIndex={usesSchoolBus ? 0 : -1}
+            aria-disabled={!usesSchoolBus}
+          />
+        </div>
         <input value={parentName} onChange={(e) => setParentName(e.target.value)} className="field" placeholder="Parent name" />
         <input value={parentWhatsapp} onChange={(e) => setParentWhatsapp(e.target.value)} className="field" placeholder="0803… or +234803…" inputMode="tel" />
         <div className="space-y-2">
@@ -343,6 +347,7 @@ export default function AdminStudentsPage() {
       ) : null}
       {liveQueryStudent ? (
         <StudentQueryDrawer
+          key={liveQueryStudent.id}
           student={liveQueryStudent}
           onClose={() => setQueryStudent(null)}
         />
@@ -354,36 +359,49 @@ export default function AdminStudentsPage() {
 function BusTierToggle({
   checked,
   onChange,
+  disabled = false,
 }: {
   checked: boolean;
   onChange: (value: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
-    <label className="flex items-start justify-between gap-3 rounded-2xl bg-[#F8F5FF] px-3 py-3">
-      <span>
-        <span className="block text-sm font-semibold">
-          Uses School Bus Pickup & Live Tracking?
-        </span>
-        <span className="mt-1 block text-xs text-muted">
-          {checked ? BUS_SUBSCRIPTION_TIER : STANDARD_SUBSCRIPTION_TIER}
-        </span>
+    <div className="flex items-center justify-between py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50/70">
+      <span className="min-w-0 truncate text-sm font-semibold">
+        School Bus & Live GPS
       </span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        onClick={() => onChange(!checked)}
-        className={`tap relative h-8 w-14 shrink-0 rounded-full ${
-          checked ? "bg-[#0D9488]" : "bg-slate-300"
-        }`}
-      >
+      <div className="flex shrink-0 items-center gap-2">
         <span
-          className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow-sm transition ${
-            checked ? "left-7" : "left-1"
+          className={`inline-flex w-[4.5rem] items-center justify-center rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+            checked
+              ? "bg-emerald-50 text-emerald-700"
+              : "bg-slate-100 text-slate-600"
           }`}
-        />
-      </button>
-    </label>
+        >
+          {checked ? "₦8,000" : "₦5,000"}
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={checked}
+          aria-label="School Bus & Live GPS"
+          disabled={disabled}
+          onClick={() => {
+            tapHaptic();
+            onChange(!checked);
+          }}
+          className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-60 ${
+            checked ? "bg-emerald-500" : "bg-slate-300"
+          }`}
+        >
+          <span
+            className={`absolute top-1 left-0 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+              checked ? "translate-x-5" : "translate-x-0.5"
+            }`}
+          />
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -394,8 +412,12 @@ function StudentQueryDrawer({
   student: Student;
   onClose: () => void;
 }) {
+  const { updateBusTier } = useData();
   const [logs, setLogs] = useState<ScanLog[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [usesSchoolBus, setUsesSchoolBus] = useState(student.uses_school_bus);
+  const [busRoute, setBusRoute] = useState(student.bus_route || "Bus A");
+  const [savingTier, setSavingTier] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -412,6 +434,22 @@ function StudentQueryDrawer({
       cancelled = true;
     };
   }, [student.id]);
+
+  async function persistBusTier(nextUsesBus: boolean, nextRoute = busRoute) {
+    setSavingTier(true);
+    try {
+      await updateBusTier(
+        student.id,
+        nextUsesBus,
+        nextUsesBus ? nextRoute.trim() || "Bus A" : null,
+      );
+    } catch {
+      setUsesSchoolBus(student.uses_school_bus);
+      setBusRoute(student.bus_route || "Bus A");
+    } finally {
+      setSavingTier(false);
+    }
+  }
 
   return (
     <div className="fixed inset-0 z-40 flex items-end justify-center bg-[#3B0764]/60 p-3 lg:items-center">
@@ -442,9 +480,31 @@ function StudentQueryDrawer({
             value={student.subscription_paid ? "Paid" : "Unpaid"}
           />
           <Detail label="Parent" value={`${student.parent_name} · ${student.parent_whatsapp}`} />
-          <Detail
-            label="Bus route"
-            value={student.uses_school_bus ? student.bus_route || "Bus A" : "Not on school bus"}
+        </div>
+
+        <div className="mt-3 grid gap-2">
+          <BusTierToggle
+            checked={usesSchoolBus}
+            disabled={savingTier}
+            onChange={(next) => {
+              setUsesSchoolBus(next);
+              void persistBusTier(next);
+            }}
+          />
+          <input
+            value={usesSchoolBus ? busRoute : ""}
+            onChange={(e) => setBusRoute(e.target.value)}
+            onBlur={() => {
+              if (!usesSchoolBus || savingTier) return;
+              const nextRoute = busRoute.trim() || "Bus A";
+              if (nextRoute === (student.bus_route || "Bus A")) return;
+              void persistBusTier(true, nextRoute);
+            }}
+            className={`field ${usesSchoolBus ? "opacity-100" : "opacity-50 pointer-events-none"}`}
+            placeholder={usesSchoolBus ? "Bus route" : "Enable bus toggle to assign route"}
+            disabled={!usesSchoolBus || savingTier}
+            tabIndex={usesSchoolBus ? 0 : -1}
+            aria-disabled={!usesSchoolBus}
           />
         </div>
 

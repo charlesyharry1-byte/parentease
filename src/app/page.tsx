@@ -14,7 +14,7 @@ import { DEMO_STAFF, PARENT_OTP_KEY, ROLE_HOME } from "@/lib/constants";
 import { useAuth } from "@/lib/auth-context";
 import { useData } from "@/lib/data-context";
 import { schoolDisplayLine } from "@/lib/school-profile";
-import { generateOtp } from "@/lib/format";
+import { generateOtp, normalizePhone } from "@/lib/format";
 import { tapHaptic } from "@/lib/session";
 import { checkParentWhatsApp, loadDemoParentWhatsApp, loginWithApi } from "@/lib/store";
 import type { AppRole } from "@/lib/types";
@@ -92,13 +92,15 @@ export default function LoginPage() {
     setBusy(true);
     try {
       if (role === "parent") {
+        const parentPhone = normalizePhone(identifier);
         if (!otpSent) {
-          const match = await checkParentWhatsApp(identifier);
+          const match = await checkParentWhatsApp(parentPhone);
           const code = generateOtp();
           window.sessionStorage.setItem(
             PARENT_OTP_KEY,
-            JSON.stringify({ phone: identifier, code }),
+            JSON.stringify({ phone: parentPhone, code }),
           );
+          setIdentifier(parentPhone);
           setOtpSent(true);
           showWhatsApp({
             toName: match.parentName,
@@ -113,12 +115,16 @@ export default function LoginPage() {
         const parsed = saved
           ? (JSON.parse(saved) as { phone: string; code: string })
           : null;
-        if (!parsed || parsed.code !== otp.trim()) {
+        if (
+          !parsed ||
+          parsed.code !== otp.trim() ||
+          normalizePhone(parsed.phone) !== parentPhone
+        ) {
           throw new Error("That login code is not correct.");
         }
         const session = await loginWithApi({
           role: "parent",
-          parent_whatsapp: identifier,
+          parent_whatsapp: parentPhone,
         });
         login(session);
         router.replace(ROLE_HOME.parent);

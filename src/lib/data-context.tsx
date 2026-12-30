@@ -29,11 +29,11 @@ import {
   generatePickupOtp,
   listAdminStudents,
   loadDesk,
-  payFeeBalance,
   saveSchoolProfile,
   setSelfDismiss,
   transferCustody,
 } from "./store";
+import { setStudentBusTier } from "./admin-client";
 import type {
   BulkStudentInput,
   CareLog,
@@ -101,7 +101,11 @@ type DataContextValue = {
     studentId: string,
     input: { name: string; phone: string; relationship: string },
   ) => Promise<PickupPass>;
-  settleFees: (studentId: string) => Promise<Student>;
+  updateBusTier: (
+    studentId: string,
+    usesSchoolBus: boolean,
+    busRoute?: string | null,
+  ) => Promise<Student>;
   updateSelfDismiss: (studentId: string, canSelfDismiss: boolean) => Promise<Student>;
   whatsapp: WhatsAppPreviewPayload | null;
   showWhatsApp: (payload: WhatsAppPreviewPayload) => void;
@@ -349,11 +353,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
           throw new Error(message);
         }
       },
-      settleFees: async (studentId) => {
+      updateBusTier: async (studentId, usesSchoolBus, busRoute) => {
         try {
-          const student = await payFeeBalance(studentId, asParent);
+          const student = await setStudentBusTier(studentId, usesSchoolBus, busRoute);
           await refresh();
-          notify("Fee payment recorded. Balance is now cleared.", "success");
+          notify(
+            usesSchoolBus
+              ? `${student.full_name} is now on Bus Tracking + Full Care (₦8,000/term).`
+              : `${student.full_name} is now on Standard Care & Gate (₦5,000/term).`,
+            "success",
+          );
           return student;
         } catch (err) {
           const message = friendlyError(err);

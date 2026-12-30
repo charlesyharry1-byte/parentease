@@ -18,6 +18,10 @@ type CronSchoolResult = {
   resetStudents?: number;
   unresolved?: unknown[];
   stoppedTrips?: number;
+  purgedScanLogs?: number;
+  purgedCareLogs?: number;
+  purgedGpsLogs?: number;
+  retentionDays?: number;
 };
 
 type CronRunResult = {
@@ -83,12 +87,17 @@ function summarizeJob(job: SchedulerJob, payload: CronRunResult): JobBanner {
   const reset = Number(result.resetStudents ?? 0);
   const unresolved = result.unresolved?.length ?? 0;
   const stopped = Number(result.stoppedTrips ?? 0);
+  const purged =
+    Number(result.purgedScanLogs ?? 0) +
+    Number(result.purgedCareLogs ?? 0) +
+    Number(result.purgedGpsLogs ?? 0);
+  const retention = Number(result.retentionDays ?? 14);
   return {
     tone: unresolved > 0 ? "amber" : "green",
     summary:
       unresolved > 0
-        ? `${reset} student pass${reset === 1 ? "" : "es"} reset. ${unresolved} unresolved custody record${unresolved === 1 ? "" : "s"} cleared. ${stopped} bus trip${stopped === 1 ? "" : "s"} stopped.`
-        : `${reset} student pass${reset === 1 ? "" : "es"} reset. ${stopped} bus trip${stopped === 1 ? "" : "s"} stopped.`,
+        ? `${reset} student pass${reset === 1 ? "" : "es"} reset. ${unresolved} unresolved custody record${unresolved === 1 ? "" : "s"} cleared. ${stopped} bus trip${stopped === 1 ? "" : "s"} stopped. ${purged} log${purged === 1 ? "" : "s"} older than ${retention} days removed.`
+        : `${reset} student pass${reset === 1 ? "" : "es"} reset. ${stopped} bus trip${stopped === 1 ? "" : "s"} stopped. ${purged} log${purged === 1 ? "" : "s"} older than ${retention} days removed.`,
   };
 }
 

@@ -34,6 +34,7 @@ import {
 } from "./mappers";
 import {
   DEFAULT_SCHOOL_PROFILE,
+  normalizeRetentionDays,
   normalizeSchoolProfile,
   type SchoolProfile,
 } from "./school-profile";
@@ -45,6 +46,7 @@ import {
   type ParentNotification,
 } from "./parent-notifications";
 import { dispatchParentAlert } from "./parent-notify";
+import { inferUsesSchoolBus, subscriptionFromBus } from "./subscription";
 import { getSupabaseServer } from "./supabaseServer";
 import { toAppRole, toDbRole, type SessionPayload } from "./auth-token";
 import type {
@@ -139,8 +141,9 @@ export async function findParentLogin(phone: string): Promise<{
   const supabase = getSupabaseServer();
   const { data, error } = await supabase.from("students").select("*");
   if (error) raise(error);
+  const normalized = normalizePhone(phone);
   const matches = ((data ?? []) as StudentRow[]).filter((row) =>
-    phonesMatch(String(row.parent_whatsapp ?? ""), phone),
+    phonesMatch(String(row.parent_whatsapp ?? ""), normalized),
   );
   if (matches.length === 0) return null;
   const schoolId = String(matches[0].school_id ?? "").trim();
@@ -202,15 +205,21 @@ export async function addStudent(
     throw new Error("Cannot save a student without a school_id.");
   }
 
+  const usesSchoolBus = inferUsesSchoolBus(input);
+  const subscription = subscriptionFromBus(usesSchoolBus);
   const payload: Record<string, unknown> = {
     school_id: schoolId,
     full_name: input.full_name.trim(),
     class_section: input.section,
-    bus_route: input.bus_route?.trim() || null,
+    bus_route: usesSchoolBus ? input.bus_route?.trim() || "Bus A" : null,
     parent_name: input.parent_name.trim(),
     parent_whatsapp: normalizePhone(input.parent_whatsapp),
-    term_fee: Number(input.term_fee) || 0,
-    fee_balance: Number(input.fee_balance) || 0,
+    term_fee: subscription.subscription_fee,
+    fee_balance: 0,
+    uses_school_bus: subscription.uses_school_bus,
+    subscription_tier: subscription.subscription_tier,
+    subscription_fee: subscription.subscription_fee,
+    subscription_paid: false,
     authorized_pickups: input.authorized_pickups
       .filter((person) => person.name.trim())
       .map((person) => ({
@@ -246,6 +255,10 @@ export async function addStudent(
   delete fallbackPayload.last_custody_time;
   delete fallbackPayload.active_pickup_pass;
   delete fallbackPayload.can_self_dismiss;
+  delete fallbackPayload.uses_school_bus;
+  delete fallbackPayload.subscription_tier;
+  delete fallbackPayload.subscription_fee;
+  delete fallbackPayload.subscription_paid;
   const fallback = await supabase
     .from("students")
     .insert(fallbackPayload)
@@ -264,15 +277,21 @@ function bulkStudentPayload(
     ? normalizePhone(input.authorized_pickup_phone)
     : "";
   const now = new Date().toISOString();
+  const usesSchoolBus = inferUsesSchoolBus(input);
+  const subscription = subscriptionFromBus(usesSchoolBus);
   return {
     school_id: schoolId,
     full_name: input.full_name.trim(),
     class_section: input.class_section.trim(),
-    bus_route: input.bus_route?.trim() || null,
+    bus_route: usesSchoolBus ? input.bus_route?.trim() || "Bus A" : null,
     parent_name: input.parent_name.trim(),
     parent_whatsapp: normalizePhone(input.parent_whatsapp),
-    term_fee: Number(input.term_fee) || 0,
-    fee_balance: Number(input.fee_balance) || 0,
+    term_fee: subscription.subscription_fee,
+    fee_balance: 0,
+    uses_school_bus: subscription.uses_school_bus,
+    subscription_tier: subscription.subscription_tier,
+    subscription_fee: subscription.subscription_fee,
+    subscription_paid: false,
     authorized_pickups: pickupName
       ? [{ name: pickupName, phone: pickupPhone }]
       : [],
@@ -326,6 +345,10 @@ export async function addStudentsBulk(
     delete next.last_custody_time;
     delete next.active_pickup_pass;
     delete next.can_self_dismiss;
+    delete next.uses_school_bus;
+    delete next.subscription_tier;
+    delete next.subscription_fee;
+    delete next.subscription_paid;
     return next;
   });
   const fallback = await supabase.from("students").insert(fallbackPayloads).select("*");
@@ -372,6 +395,10 @@ export async function updateStudentForSession(
   delete fallbackPatch.active_pickup_pass;
   delete fallbackPatch.can_self_dismiss;
   delete fallbackPatch.alert_channel_preference;
+  delete fallbackPatch.uses_school_bus;
+  delete fallbackPatch.subscription_tier;
+  delete fallbackPatch.subscription_fee;
+  delete fallbackPatch.subscription_paid;
   if (Object.keys(fallbackPatch).length === 0) {
     if ("alert_channel_preference" in patch) {
       throw new Error(
@@ -845,11 +872,23 @@ export async function createPickupPass(
   return pass;
 }
 
-export async function payFeeBalance(
+export async function setStudentBusTier(
   session: SessionPayload,
   studentId: string,
+  usesSchoolBus: boolean,
+  busRoute?: string | null,
 ): Promise<Student> {
-  return updateStudentForSession(session, studentId, { fee_balance: 0 });
+  const current = await getStudentForSession(session, studentId);
+  const subscription = subscriptionFromBus(usesSchoolBus);
+  return updateStudentForSession(session, studentId, {
+    uses_school_bus: subscription.uses_school_bus,
+    subscription_tier: subscription.subscription_tier,
+    subscription_fee: subscription.subscription_fee,
+    term_fee: subscription.subscription_fee,
+    bus_route: usesSchoolBus
+      ? busRoute?.trim() || current.bus_route?.trim() || "Bus A"
+      : null,
+  });
 }
 
 export async function setSelfDismiss(
@@ -976,20 +1015,64 @@ export async function deleteStaff(session: SessionPayload, id: string): Promise<
   if (error) raise(error);
 }
 
+async function loadSchoolProfileFromSchools(
+  schoolId?: string | null,
+): Promise<SchoolProfile | null> {
+  const supabase = getSupabaseServer();
+  let query = supabase
+    .from("schools")
+    .select("id, name, address, log_retention_days");
+  if (schoolId) query = query.eq("id", schoolId);
+  const { data, error } = await query.maybeSingle();
+  if (error) {
+    if (missingRelation(error.message) || missingColumn(error.message)) return null;
+    throw new Error(friendlyError(error));
+  }
+  if (!data) return null;
+  return normalizeSchoolProfile({
+    school_name: String(data.name ?? DEFAULT_SCHOOL_PROFILE.school_name),
+    neighborhood: String(data.address ?? ""),
+    log_retention_days: normalizeRetentionDays(data.log_retention_days),
+  });
+}
+
 export async function loadSchoolProfile(
   session?: SessionPayload | null,
 ): Promise<SchoolProfile> {
   try {
+    const fromSchools = await loadSchoolProfileFromSchools(session?.schoolId);
+    if (fromSchools) return fromSchools;
+
     const supabase = getSupabaseServer();
     let query = supabase
       .from("school_profile")
-      .select("school_name, neighborhood, school_id, id");
+      .select("school_name, neighborhood, log_retention_days, school_id, id");
     if (session?.schoolId) {
       query = query.eq("school_id", session.schoolId);
     }
     const { data, error } = await query.maybeSingle();
     if (error) {
-      if (missingRelation(error.message) || missingColumn(error.message)) {
+      if (missingColumn(error.message)) {
+        let fallbackQuery = supabase
+          .from("school_profile")
+          .select("school_name, neighborhood, school_id, id");
+        if (session?.schoolId) {
+          fallbackQuery = fallbackQuery.eq("school_id", session.schoolId);
+        }
+        const fallback = await fallbackQuery.maybeSingle();
+        if (fallback.error) {
+          if (missingRelation(fallback.error.message) || missingColumn(fallback.error.message)) {
+            return { ...DEFAULT_SCHOOL_PROFILE };
+          }
+          throw new Error(friendlyError(fallback.error));
+        }
+        if (!fallback.data) return { ...DEFAULT_SCHOOL_PROFILE };
+        return normalizeSchoolProfile({
+          school_name: String(fallback.data.school_name ?? DEFAULT_SCHOOL_PROFILE.school_name),
+          neighborhood: String(fallback.data.neighborhood ?? ""),
+        });
+      }
+      if (missingRelation(error.message)) {
         return { ...DEFAULT_SCHOOL_PROFILE };
       }
       throw new Error(friendlyError(error));
@@ -998,6 +1081,9 @@ export async function loadSchoolProfile(
     return normalizeSchoolProfile({
       school_name: String(data.school_name ?? DEFAULT_SCHOOL_PROFILE.school_name),
       neighborhood: String(data.neighborhood ?? ""),
+      log_retention_days: normalizeRetentionDays(
+        (data as { log_retention_days?: unknown }).log_retention_days,
+      ),
     });
   } catch {
     return { ...DEFAULT_SCHOOL_PROFILE };
@@ -1008,27 +1094,53 @@ export async function saveSchoolProfile(
   session: SessionPayload,
   input: Partial<SchoolProfile>,
 ): Promise<SchoolProfile> {
-  const next = normalizeSchoolProfile(input);
-  try {
-    const supabase = getSupabaseServer();
-    const { error } = await supabase.from("school_profile").upsert({
+  const current = await loadSchoolProfile(session);
+  const next = normalizeSchoolProfile({ ...current, ...input });
+  const supabase = getSupabaseServer();
+  const schoolsUpdate = await supabase
+    .from("schools")
+    .update({
+      name: next.school_name,
+      address: next.neighborhood,
+      log_retention_days: next.log_retention_days,
+    })
+    .eq("id", session.schoolId);
+  if (!schoolsUpdate.error) return next;
+  if (
+    !missingRelation(schoolsUpdate.error.message) &&
+    !missingColumn(schoolsUpdate.error.message)
+  ) {
+    throw new Error(friendlyError(schoolsUpdate.error));
+  }
+
+  const payload = {
+    id: session.schoolId,
+    school_id: session.schoolId,
+    school_name: next.school_name,
+    neighborhood: next.neighborhood,
+    log_retention_days: next.log_retention_days,
+    updated_at: new Date().toISOString(),
+  };
+  const { error } = await supabase.from("school_profile").upsert(payload);
+  if (error && missingColumn(error.message)) {
+    const retry = await supabase.from("school_profile").upsert({
       id: session.schoolId,
       school_id: session.schoolId,
       school_name: next.school_name,
       neighborhood: next.neighborhood,
       updated_at: new Date().toISOString(),
     });
-    if (error && !missingRelation(error.message) && !missingColumn(error.message)) {
-      throw new Error(friendlyError(error));
+    if (retry.error) {
+      throw new Error(
+        "Could not save the school profile or log retention policy. Run the latest schema.sql.",
+      );
     }
-  } catch (err) {
-    if (
-      err instanceof Error &&
-      !missingRelation(err.message) &&
-      !missingColumn(err.message)
-    ) {
-      throw err;
-    }
+    return next;
+  }
+  if (error) {
+    throw new Error(
+      "Could not save the school profile or log retention policy. Run the latest schema.sql.",
+    );
   }
   return next;
 }
@@ -1131,10 +1243,40 @@ export async function updateBusTripLocation(
       .eq("id", existing.id)
       .eq("school_id", session.schoolId);
     if (error) raise(error);
+    await recordBusGpsLog(session, input);
     return;
   }
   const { error } = await supabase.from("bus_trips").insert(payload);
   if (error) raise(error);
+  await recordBusGpsLog(session, input);
+}
+
+async function recordBusGpsLog(
+  session: SessionPayload,
+  input: {
+    route_name: string;
+    driver_name: string;
+    latitude: number;
+    longitude: number;
+    speed_kmh: number;
+  },
+): Promise<void> {
+  try {
+    const supabase = getSupabaseServer();
+    const { error } = await supabase.from("bus_gps_logs").insert({
+      school_id: session.schoolId,
+      route_name: input.route_name,
+      driver_name: input.driver_name,
+      latitude: input.latitude,
+      longitude: input.longitude,
+      speed_kmh: input.speed_kmh,
+    });
+    if (error && !missingRelation(error.message) && !missingColumn(error.message)) {
+      console.error("[ParentEase] Could not store bus GPS history.", error.message);
+    }
+  } catch {
+    // Live tracking still works if GPS history is not available yet.
+  }
 }
 
 export async function stopBusTrip(

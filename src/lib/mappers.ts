@@ -14,6 +14,7 @@ import type {
   StaffRole,
   Student,
 } from "./types";
+import { inferUsesSchoolBus, subscriptionFromBus } from "./subscription";
 import { SECTIONS } from "./types";
 
 export type StudentRow = {
@@ -25,6 +26,10 @@ export type StudentRow = {
   parent_whatsapp: string;
   term_fee: number | string | null;
   fee_balance: number | string | null;
+  uses_school_bus?: boolean | string | null;
+  subscription_tier?: string | null;
+  subscription_fee?: number | string | null;
+  subscription_paid?: boolean | string | null;
   authorized_pickups: unknown;
   pickup_otp: string | null;
   custody_status?: string | null;
@@ -215,6 +220,11 @@ function staffRoleFromDb(role: string): StaffRole {
 }
 
 export function mapStudent(row: StudentRow): Student {
+  const usesSchoolBus = inferUsesSchoolBus({
+    uses_school_bus: row.uses_school_bus,
+    bus_route: row.bus_route,
+  });
+  const subscription = subscriptionFromBus(usesSchoolBus);
   return {
     id: String(row.id),
     qr_code: String(row.id),
@@ -225,6 +235,10 @@ export function mapStudent(row: StudentRow): Student {
     parent_whatsapp: String(row.parent_whatsapp),
     term_fee: Number(row.term_fee ?? 0),
     fee_balance: Number(row.fee_balance ?? 0),
+    uses_school_bus: usesSchoolBus,
+    subscription_tier: String(row.subscription_tier ?? "").trim() || subscription.subscription_tier,
+    subscription_fee: Number(row.subscription_fee ?? subscription.subscription_fee) || subscription.subscription_fee,
+    subscription_paid: asBoolean(row.subscription_paid),
     authorized_pickups: parsePickups(row.authorized_pickups),
     pickup_otp: row.pickup_otp ?? null,
     custody_status: row.custody_status || CUSTODY.home,

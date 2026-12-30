@@ -29,14 +29,9 @@ export function schoolDayStats(
         status.toLowerCase().includes("transit"))
     );
   }).length;
-  const totalFees = students.reduce((sum, student) => sum + student.term_fee, 0);
-  const outstanding = students.reduce(
-    (sum, student) => sum + student.fee_balance,
-    0,
-  );
-  const recovered = Math.max(totalFees - outstanding, 0);
+  const paidCount = students.filter((student) => student.subscription_paid).length;
   const feeRecovery =
-    totalFees > 0 ? Math.round((recovered / totalFees) * 100) : 100;
+    students.length > 0 ? Math.round((paidCount / students.length) * 100) : 100;
   const urgentAlerts = careLogs.filter((log) => log.urgent).length;
   const checkedInIds = new Set(
     scanLogs
@@ -59,7 +54,7 @@ export function schoolDayStats(
     pendingPickups,
     crecheLogs: careLogs.filter((log) => log.category !== "digest").length,
     feeRecovery,
-    outstandingCount: students.filter((student) => student.fee_balance > 0)
+    outstandingCount: students.filter((student) => !student.subscription_paid)
       .length,
     urgentAlerts,
     busBoardings: scanLogs.filter((log) =>

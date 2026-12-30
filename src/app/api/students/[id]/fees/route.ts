@@ -1,17 +1,17 @@
 import { NextResponse } from "next/server";
 import { jsonError, requireSession } from "@/lib/api-guard";
-import { payFeeBalance } from "@/lib/server-db";
 
-export async function POST(
-  _request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function POST() {
   try {
-    const session = await requireSession(["parent", "admin"]);
-    const { id } = await context.params;
-    const student = await payFeeBalance(session, id);
-    return NextResponse.json({ student });
+    await requireSession(["admin"]);
+    return NextResponse.json(
+      {
+        error:
+          "ParentEase does not collect school fees. Use /admin/billing for the school subscription.",
+      },
+      { status: 410 },
+    );
   } catch (error) {
-    return jsonError(error, "Could not record the fee payment.");
+    return jsonError(error, "School fee collection is no longer available.");
   }
 }

@@ -142,6 +142,7 @@ export function BulkStudentImport() {
                   <th className="px-3 py-2">Row</th>
                   <th className="px-3 py-2">Student</th>
                   <th className="px-3 py-2">Class</th>
+                  <th className="px-3 py-2">Bus tier</th>
                   <th className="px-3 py-2">Parent WhatsApp</th>
                   <th className="px-3 py-2">Notes</th>
                 </tr>
@@ -161,6 +162,9 @@ export function BulkStudentImport() {
                     <td className="px-3 py-2 font-semibold">{row.rowNumber}</td>
                     <td className="px-3 py-2">{row.input.full_name || "—"}</td>
                     <td className="px-3 py-2">{row.input.class_section || "—"}</td>
+                    <td className="px-3 py-2">
+                      {row.input.uses_school_bus ? "Bus ₦8,000" : "Standard ₦5,000"}
+                    </td>
                     <td className="px-3 py-2 font-mono">
                       {row.input.parent_whatsapp || "—"}
                     </td>

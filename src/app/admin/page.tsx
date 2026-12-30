@@ -71,7 +71,7 @@ export default function AdminOverviewPage() {
           <Stat label="Students Checked In" value={String(stats.checkedIn)} />
           <Stat label="On School Bus" value={String(stats.inTransit)} />
           <Stat label="Crèche Logs Today" value={String(crecheLogsToday)} />
-          <Stat label="Fee Recovery" value={`${stats.feeRecovery}%`} />
+          <Stat label="Subscription Paid" value={`${stats.feeRecovery}%`} />
         </div>
       </section>
 

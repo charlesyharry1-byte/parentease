@@ -4,6 +4,7 @@ import {
   addStudent,
   listStudentsForSession,
   setSelfDismiss,
+  setStudentBusTier,
   updateStudentForSession,
 } from "@/lib/server-db";
 import type { NewStudentInput } from "@/lib/types";
@@ -35,7 +36,8 @@ export async function PATCH(request: Request) {
     const body = (await request.json()) as {
       id?: string;
       can_self_dismiss?: boolean;
-      fee_balance?: number;
+      uses_school_bus?: boolean;
+      bus_route?: string | null;
       pickup_otp?: string | null;
     };
     const id = String(body.id ?? "").trim();
@@ -48,8 +50,17 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ student });
     }
 
+    if (typeof body.uses_school_bus === "boolean") {
+      const student = await setStudentBusTier(
+        session,
+        id,
+        body.uses_school_bus,
+        body.bus_route,
+      );
+      return NextResponse.json({ student });
+    }
+
     const patch: Record<string, unknown> = {};
-    if (typeof body.fee_balance === "number") patch.fee_balance = body.fee_balance;
     if ("pickup_otp" in body) patch.pickup_otp = body.pickup_otp ?? null;
     if (Object.keys(patch).length === 0) {
       throw new ApiError("No student changes were provided.");

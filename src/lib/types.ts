@@ -46,6 +46,10 @@ export type Student = {
   parent_whatsapp: string;
   term_fee: number;
   fee_balance: number;
+  uses_school_bus: boolean;
+  subscription_tier: string;
+  subscription_fee: number;
+  subscription_paid: boolean;
   authorized_pickups: PickupPerson[];
   pickup_otp: string | null;
   custody_status: string;
@@ -134,8 +138,7 @@ export type NewStudentInput = {
   bus_route?: string;
   parent_name: string;
   parent_whatsapp: string;
-  term_fee: number;
-  fee_balance: number;
+  uses_school_bus?: boolean;
   authorized_pickups: PickupPerson[];
 };
 
@@ -145,11 +148,22 @@ export type BulkStudentInput = {
   bus_route?: string;
   parent_name: string;
   parent_whatsapp: string;
-  term_fee?: number;
-  fee_balance?: number;
+  uses_school_bus?: boolean;
   authorized_pickup_name?: string;
   authorized_pickup_phone?: string;
   can_self_dismiss?: boolean;
+};
+
+export type SubscriptionInvoice = {
+  id: string;
+  reference: string;
+  amount: number;
+  standard_count: number;
+  bus_count: number;
+  payment_mode: string;
+  status: string;
+  created_at: string;
+  receipt_html?: string | null;
 };
 
 export type NewStaffInput = {

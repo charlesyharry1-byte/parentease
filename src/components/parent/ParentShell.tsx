@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, MapPinned, QrCode, Wallet } from "lucide-react";
+import { BookOpen, MapPinned, QrCode, UserRound } from "lucide-react";
 import { RequireRole } from "@/components/RequireRole";
 import { ParentPortalProvider, useParentPortal } from "@/lib/parent-portal-context";
 
@@ -10,7 +10,7 @@ const PARENT_NAV = [
   { href: "/parent", label: "Live", icon: MapPinned },
   { href: "/parent/pickup", label: "Pickup", icon: QrCode },
   { href: "/parent/digests", label: "Digests", icon: BookOpen },
-  { href: "/parent/fees", label: "Fees", icon: Wallet },
+  { href: "/parent/profile", label: "Profile", icon: UserRound },
 ] as const;
 
 function isActive(pathname: string, href: string) {

@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { ApiError, jsonError } from "@/lib/api-guard";
+import { normalizePhone } from "@/lib/format";
 import { findParentLogin } from "@/lib/server-db";
 
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as { parent_whatsapp?: string };
-    const phone = String(body.parent_whatsapp ?? "").trim();
+    const phone = normalizePhone(String(body.parent_whatsapp ?? "").trim());
     if (!phone) throw new ApiError("Enter the parent WhatsApp number.");
     const parent = await findParentLogin(phone);
     if (!parent) {

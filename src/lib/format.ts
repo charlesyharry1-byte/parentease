@@ -45,14 +45,18 @@ export function startOfTodayISO(): string {
 
 export function normalizePhone(phone: string): string {
   const digits = phone.replace(/\D/g, "");
+  if (!digits) return phone.trim();
   if (digits.startsWith("234") && digits.length >= 13) {
-    return `+${digits}`;
+    return `+234${digits.slice(3, 13)}`;
   }
-  if (digits.startsWith("0") && digits.length === 11) {
-    return `+234${digits.slice(1)}`;
+  if (digits.startsWith("0") && digits.length >= 11) {
+    return `+234${digits.slice(1, 11)}`;
   }
   if (digits.length === 10) {
     return `+234${digits}`;
+  }
+  if (digits.length > 10) {
+    return `+234${digits.slice(-10)}`;
   }
   return phone.trim().startsWith("+") ? `+${digits}` : phone.trim();
 }

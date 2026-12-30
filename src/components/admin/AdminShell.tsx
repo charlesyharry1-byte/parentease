@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   ShieldCheck,
   Users,
+  Wallet,
 } from "lucide-react";
 import { RequireRole } from "@/components/RequireRole";
 
@@ -15,6 +16,7 @@ const ADMIN_NAV = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard },
   { href: "/admin/students", label: "Students", icon: Users },
   { href: "/admin/import", label: "Import", icon: FileSpreadsheet },
+  { href: "/admin/billing", label: "Billing", icon: Wallet },
   { href: "/admin/staff", label: "Staff", icon: ShieldCheck },
   { href: "/admin/cron", label: "Jobs", icon: Clock3 },
 ] as const;
@@ -57,7 +59,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <nav className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-white/70 bg-white/90 px-2 pb-[env(safe-area-inset-bottom)] pt-1 shadow-[0_-8px_24px_rgb(59_7_100_/_0.08)] backdrop-blur-xl lg:hidden">
-        <div className="grid grid-cols-5 px-1">
+        <div className="grid grid-cols-6 px-1">
           {ADMIN_NAV.map((item) => {
             const Icon = item.icon;
             const active = isActive(pathname, item.href);
@@ -65,7 +67,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`tap flex flex-col items-center justify-center gap-1 rounded-2xl px-2 py-2 text-[11px] font-semibold ${
+                className={`tap flex flex-col items-center justify-center gap-1 rounded-2xl px-1 py-2 text-[10px] font-semibold ${
                   active ? "bg-[#3B0764] text-white" : "text-[#3B0764]"
                 }`}
               >

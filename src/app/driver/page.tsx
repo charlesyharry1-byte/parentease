@@ -82,6 +82,10 @@ export default function DriverRoutePage() {
         notify("That QR badge is not on the live student register.", "error");
         return;
       }
+      if (!match.uses_school_bus) {
+        notify("This child is on the Standard tier and is not on the bus manifest.", "error");
+        return;
+      }
       setSelectedId(match.id);
     },
     [students, notify],

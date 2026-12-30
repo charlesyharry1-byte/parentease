@@ -8,7 +8,7 @@ ParentEase is a role-based PWA-style desk for:
 - End-to-end child custody handover across bus, gate, class, and pickup
 - Crèche care logs and daily WhatsApp digests
 - Parent-generated pickup assistant QR passes
-- Student QR ID badges and term fee tracking
+- Student QR ID badges and Admin-only ParentEase subscription billing
 - CSV / Excel bulk student import and batch QR badge printing
 
 ## Views
@@ -17,7 +17,9 @@ ParentEase is a role-based PWA-style desk for:
 | --- | --- |
 | `/` | Role login portal |
 | `/admin` | Proprietor control center |
+| `/admin/billing` | Admin-only ParentEase term subscription billing |
 | `/admin/cron` | Manual test panel for the daily Vercel Cron jobs |
+| `/parent/profile` | Child tier and authorized pickup guardians |
 | `/security` | Gate security |
 | `/driver` | School bus driver |
 | `/teacher` | Crèche and class teacher |
@@ -47,12 +49,12 @@ Open [http://localhost:3000](http://localhost:3000).
 
 1. Create a Supabase project.
 2. Copy `.env.local.example` to `.env.local` and paste the project URL, anon key, service role key, and a long random `AUTH_SECRET`.
-3. Run `schema.sql` in the Supabase SQL editor so `school_id`, `staff_accounts`, `bus_trips`, and the custody columns exist.
+3. Run `schema.sql` in the Supabase SQL editor so `school_id`, `staff_accounts`, `bus_trips`, subscription columns, log retention, and the custody columns exist.
 4. Restart `npm run dev`.
 
 The browser never talks to Supabase directly. Authenticated Next.js API routes use the server-only service role client, read the signed `parentease_session` cookie, and filter every query by `school_id`. Parent routes only return children, logs, and bus trips that match the logged-in WhatsApp number.
 
-On Vercel, set `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET`, and `CRON_SECRET`. Keep `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET`, and `CRON_SECRET` server-only.
+On Vercel, set `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET`, and `CRON_SECRET`. Keep `SUPABASE_SERVICE_ROLE_KEY`, `AUTH_SECRET`, `CRON_SECRET`, and `PAYSTACK_SECRET_KEY` server-only. If `PAYSTACK_SECRET_KEY` is blank, `/admin/billing` uses instant test settlement.
 
 ## Daily cron jobs
 

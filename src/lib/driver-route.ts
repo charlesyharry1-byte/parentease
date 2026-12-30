@@ -4,7 +4,9 @@ export function studentsForDriverRoute(
   students: Student[],
   busRoute?: string | null,
 ): Student[] {
-  const withBus = students.filter((student) => student.bus_route);
+  const withBus = students.filter(
+    (student) => student.uses_school_bus || Boolean(student.bus_route),
+  );
   if (!busRoute) return withBus;
   const matched = withBus.filter(
     (student) => student.bus_route?.toLowerCase() === busRoute.toLowerCase(),

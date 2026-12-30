@@ -169,24 +169,6 @@ export async function createPickupPass(
   return data.pass;
 }
 
-export async function payFeeBalance(
-  studentId: string,
-  asParent = false,
-): Promise<Student> {
-  if (asParent) {
-    const data = await apiRequest<{ student: Student }>("/api/parent/fees", {
-      method: "POST",
-      body: JSON.stringify({ student_id: studentId }),
-    });
-    return data.student;
-  }
-  const data = await apiRequest<{ student: Student }>(
-    `/api/students/${studentId}/fees`,
-    { method: "POST" },
-  );
-  return data.student;
-}
-
 export async function setSelfDismiss(
   studentId: string,
   canSelfDismiss: boolean,

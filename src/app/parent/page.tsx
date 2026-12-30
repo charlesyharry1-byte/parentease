@@ -67,7 +67,7 @@ export default function ParentLivePage() {
   }, []);
 
   useEffect(() => {
-    const route = selected?.bus_route?.trim();
+    const route = selected?.uses_school_bus ? selected?.bus_route?.trim() : "";
     if (!route) return;
     const watchedRoute = route;
     let cancelled = false;
@@ -83,7 +83,7 @@ export default function ParentLivePage() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [selected?.bus_route, selected?.custody_status]);
+  }, [selected?.bus_route, selected?.custody_status, selected?.uses_school_bus]);
 
   const studentScans = useMemo(
     () => (selected ? scanLogs.filter((log) => log.student_id === selected.id) : []),

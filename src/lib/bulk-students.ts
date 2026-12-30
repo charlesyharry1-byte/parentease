@@ -1,16 +1,16 @@
 import Papa from "papaparse";
 import { isSelfDismissEligible } from "./class-level";
 import { normalizePhone } from "./format";
+import { inferUsesSchoolBus, parseUsesSchoolBus } from "./subscription";
 import type { BulkStudentInput } from "./types";
 
 export const BULK_STUDENT_COLUMNS = [
   "full_name",
   "class_section",
+  "uses_school_bus",
   "bus_route",
   "parent_name",
   "parent_whatsapp",
-  "term_fee",
-  "fee_balance",
   "authorized_pickup_name",
   "authorized_pickup_phone",
   "can_self_dismiss",
@@ -22,11 +22,10 @@ const SAMPLE_ROWS: Record<(typeof BULK_STUDENT_COLUMNS)[number], string>[] = [
   {
     full_name: "Adaeze Okonkwo",
     class_section: "Crèche",
+    uses_school_bus: "yes",
     bus_route: "Bus A",
     parent_name: "Ngozi Okonkwo",
     parent_whatsapp: "08031234567",
-    term_fee: "185000",
-    fee_balance: "185000",
     authorized_pickup_name: "Chinedu Okonkwo",
     authorized_pickup_phone: "08039876543",
     can_self_dismiss: "no",
@@ -34,11 +33,10 @@ const SAMPLE_ROWS: Record<(typeof BULK_STUDENT_COLUMNS)[number], string>[] = [
   {
     full_name: "Ibrahim Musa",
     class_section: "Primary 4",
-    bus_route: "Bus B",
+    uses_school_bus: "no",
+    bus_route: "",
     parent_name: "Amina Musa",
     parent_whatsapp: "08035551234",
-    term_fee: "185000",
-    fee_balance: "45000",
     authorized_pickup_name: "Yusuf Musa",
     authorized_pickup_phone: "08031112222",
     can_self_dismiss: "yes",
@@ -54,6 +52,10 @@ const HEADER_ALIASES: Record<string, (typeof BULK_STUDENT_COLUMNS)[number]> = {
   section: "class_section",
   class: "class_section",
   class_name: "class_section",
+  uses_school_bus: "uses_school_bus",
+  school_bus: "uses_school_bus",
+  bus_pickup: "uses_school_bus",
+  live_tracking: "uses_school_bus",
   bus_route: "bus_route",
   bus: "bus_route",
   route: "bus_route",
@@ -64,12 +66,6 @@ const HEADER_ALIASES: Record<string, (typeof BULK_STUDENT_COLUMNS)[number]> = {
   parent_phone: "parent_whatsapp",
   whatsapp: "parent_whatsapp",
   phone: "parent_whatsapp",
-  term_fee: "term_fee",
-  fee: "term_fee",
-  school_fee: "term_fee",
-  fee_balance: "fee_balance",
-  balance: "fee_balance",
-  outstanding: "fee_balance",
   authorized_pickup_name: "authorized_pickup_name",
   pickup_name: "authorized_pickup_name",
   authorized_pickup: "authorized_pickup_name",
@@ -122,13 +118,6 @@ export function normalizeSpreadsheetPhone(value: unknown): string {
   return normalizePhone(raw);
 }
 
-function parseMoney(value: unknown): number | null {
-  const raw = cellText(value).replace(/[₦,\s]/g, "");
-  if (!raw) return null;
-  const amount = Number(raw);
-  return Number.isFinite(amount) ? amount : null;
-}
-
 function parseBoolean(value: unknown): boolean | null {
   const raw = cellText(value).toLowerCase();
   if (!raw) return null;
@@ -166,8 +155,10 @@ export function validateBulkStudentRow(
   const pickupName = mapped.authorized_pickup_name?.trim() ?? "";
   const pickupPhone = normalizeSpreadsheetPhone(mapped.authorized_pickup_phone);
   const busRoute = mapped.bus_route?.trim() ?? "";
-  const termFee = parseMoney(mapped.term_fee);
-  const feeBalance = parseMoney(mapped.fee_balance);
+  const usesSchoolBus = inferUsesSchoolBus({
+    uses_school_bus: mapped.uses_school_bus,
+    bus_route: busRoute,
+  });
   const selfDismiss = parseBoolean(mapped.can_self_dismiss);
 
   if (!fullName) errors.push("Student full name is required.");
@@ -179,13 +170,12 @@ export function validateBulkStudentRow(
     errors.push("Parent WhatsApp number could not be normalized.");
   }
 
-  if (mapped.term_fee && termFee == null) {
-    warnings.push("Term fee is not a number, so 0 will be saved.");
+  if (mapped.uses_school_bus && parseUsesSchoolBus(mapped.uses_school_bus) == null) {
+    warnings.push("uses_school_bus should be yes or no.");
   }
-  if (mapped.fee_balance && feeBalance == null) {
-    warnings.push("Fee balance is not a number, so 0 will be saved.");
+  if (usesSchoolBus && !busRoute) {
+    warnings.push("No bus route was provided, so Bus A will be saved.");
   }
-  if (!busRoute) warnings.push("No bus route was provided.");
   if (pickupName && !pickupPhone) {
     warnings.push("Authorized pickup name is present without a phone number.");
   }
@@ -200,22 +190,13 @@ export function validateBulkStudentRow(
       "Unescorted exit is usually reserved for Upper Primary and Secondary.",
     );
   }
-  if (
-    termFee != null &&
-    feeBalance != null &&
-    feeBalance > termFee
-  ) {
-    warnings.push("Fee balance is higher than the term fee.");
-  }
-
   const input: BulkStudentInput = {
     full_name: fullName,
     class_section: classSection,
-    bus_route: busRoute || undefined,
+    bus_route: usesSchoolBus ? busRoute || "Bus A" : undefined,
     parent_name: parentName,
     parent_whatsapp: parentWhatsapp,
-    term_fee: termFee ?? 0,
-    fee_balance: feeBalance ?? termFee ?? 0,
+    uses_school_bus: usesSchoolBus,
     authorized_pickup_name: pickupName || undefined,
     authorized_pickup_phone: pickupPhone || undefined,
     can_self_dismiss: Boolean(selfDismiss),
@@ -345,11 +326,10 @@ export function sanitizeBulkStudents(value: unknown): BulkStudentInput[] {
       return {
         full_name: row.full_name,
         class_section: row.class_section ?? row.section,
+        uses_school_bus: row.uses_school_bus,
         bus_route: row.bus_route,
         parent_name: row.parent_name,
         parent_whatsapp: row.parent_whatsapp,
-        term_fee: row.term_fee,
-        fee_balance: row.fee_balance,
         authorized_pickup_name: row.authorized_pickup_name,
         authorized_pickup_phone: row.authorized_pickup_phone,
         can_self_dismiss: row.can_self_dismiss,

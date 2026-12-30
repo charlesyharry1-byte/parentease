@@ -45,7 +45,7 @@ export const CRON_JOBS = [
     schedule: "59 22 * * *",
     localTime: "23:59 WAT, daily",
     title: "Midnight custody reset",
-    copy: "Clears pickup passes, stops leftover bus GPS, and returns the desk to At Home.",
+    copy: "Clears pickup passes, stops leftover bus GPS, returns the desk to At Home, and purges scan, care, and GPS logs older than the school retention window.",
   },
 ] as const;
 
@@ -369,12 +369,59 @@ async function runMidnightResetForSchool(schoolId: string): Promise<CronSchoolRe
   }
 
   const stoppedTrips = await stopSchoolTrips(schoolId);
+  const purged = await purgeExpiredLogs(schoolId);
   return {
     schoolId,
     resetStudents: students.length,
     unresolved,
     stoppedTrips,
+    ...purged,
   };
+}
+
+async function schoolRetentionDays(schoolId: string): Promise<number> {
+  const profile = await loadSchoolProfile({
+    role: "admin",
+    schoolId,
+  });
+  return profile.log_retention_days === 30 ? 30 : 14;
+}
+
+async function purgeExpiredLogs(schoolId: string): Promise<{
+  retentionDays: number;
+  purgedScanLogs: number;
+  purgedCareLogs: number;
+  purgedGpsLogs: number;
+}> {
+  const retentionDays = await schoolRetentionDays(schoolId);
+  const cutoff = new Date(
+    Date.now() - retentionDays * 24 * 60 * 60 * 1000,
+  ).toISOString();
+  const supabase = getSupabaseServer();
+
+  async function purgeTable(
+    table: "scan_logs" | "care_logs" | "bus_gps_logs",
+  ): Promise<number> {
+    const { data, error } = await supabase
+      .from(table)
+      .delete()
+      .eq("school_id", schoolId)
+      .lt("created_at", cutoff)
+      .select("id");
+    if (error) {
+      if (missingRelation(error.message) || missingColumn(error.message)) return 0;
+      raise(error);
+    }
+    return (data ?? []).length;
+  }
+
+  const [purgedScanLogs, purgedCareLogs, purgedGpsLogs] = await Promise.all([
+    purgeTable("scan_logs"),
+    purgeTable("care_logs"),
+    purgeTable("bus_gps_logs"),
+  ]);
+
+  return { retentionDays, purgedScanLogs, purgedCareLogs, purgedGpsLogs };
 }
 
 export async function runCronJob(

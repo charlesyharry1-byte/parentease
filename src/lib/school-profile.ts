@@ -1,6 +1,9 @@
+export type LogRetentionDays = 14 | 30;
+
 export type SchoolProfile = {
   school_name: string;
   neighborhood: string;
+  log_retention_days: LogRetentionDays;
 };
 
 export const DEFAULT_SCHOOL_NAME = "Fortland International Academy, Abuja";
@@ -12,10 +15,17 @@ const LEGACY_SCHOOL_NAMES = new Set([
   "school portal",
 ]);
 
+export const DEFAULT_LOG_RETENTION_DAYS: LogRetentionDays = 14;
+
 export const DEFAULT_SCHOOL_PROFILE: SchoolProfile = {
   school_name: DEFAULT_SCHOOL_NAME,
   neighborhood: DEFAULT_SCHOOL_NEIGHBORHOOD,
+  log_retention_days: DEFAULT_LOG_RETENTION_DAYS,
 };
+
+export function normalizeRetentionDays(value: unknown): LogRetentionDays {
+  return Number(value) === 30 ? 30 : 14;
+}
 
 let cachedProfile: SchoolProfile = { ...DEFAULT_SCHOOL_PROFILE };
 
@@ -39,6 +49,7 @@ export function normalizeSchoolProfile(
   return {
     school_name: cleanName(input?.school_name),
     neighborhood: cleanNeighborhood(input?.neighborhood),
+    log_retention_days: normalizeRetentionDays(input?.log_retention_days),
   };
 }
 

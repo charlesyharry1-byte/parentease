@@ -1,16 +1,17 @@
 import { NextResponse } from "next/server";
-import { ApiError, jsonError, requireParent } from "@/lib/api-guard";
-import { payFeeBalance } from "@/lib/server-db";
+import { jsonError, requireParent } from "@/lib/api-guard";
 
-export async function POST(request: Request) {
+export async function POST() {
   try {
-    const session = await requireParent();
-    const body = (await request.json()) as { student_id?: string };
-    const studentId = String(body.student_id ?? "").trim();
-    if (!studentId) throw new ApiError("A student is required.");
-    const student = await payFeeBalance(session, studentId);
-    return NextResponse.json({ student });
+    await requireParent();
+    return NextResponse.json(
+      {
+        error:
+          "ParentEase does not collect school fees. The school admin settles the ParentEase subscription.",
+      },
+      { status: 410 },
+    );
   } catch (error) {
-    return jsonError(error, "Could not record the fee payment.");
+    return jsonError(error, "School fee collection is no longer available.");
   }
 }

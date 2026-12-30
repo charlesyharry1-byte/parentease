@@ -23,8 +23,8 @@ export default function AdminImportPage() {
         </p>
         <h1 className="mt-1 text-2xl font-extrabold">Import students</h1>
         <p className="mt-1 text-sm text-muted">
-          Download the template, upload a spreadsheet, preview the rows, and import a
-          whole class in one pass.
+          Download the template, set Uses School Bus Pickup & Live Tracking for each
+          child, preview the rows, and import a whole class in one pass.
         </p>
       </section>
       <BulkStudentImport />

@@ -1,12 +1,13 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import { Building2, Trash2 } from "lucide-react";
+import { Building2, Shield, Trash2 } from "lucide-react";
 import { SafetySchedulersCard } from "@/components/admin/SafetySchedulersCard";
 import { LoadingState } from "@/components/LoadingState";
 import { STAFF_ROLES } from "@/lib/constants";
 import { useData } from "@/lib/data-context";
 import { tapHaptic } from "@/lib/session";
+import type { LogRetentionDays } from "@/lib/school-profile";
 import type { StaffRole } from "@/lib/types";
 
 export default function AdminStaffPage() {
@@ -84,6 +85,12 @@ export default function AdminStaffPage() {
         onSave={updateSchoolProfile}
       />
 
+      <RetentionPolicyForm
+        key={schoolProfile.log_retention_days}
+        retentionDays={schoolProfile.log_retention_days}
+        onSave={updateSchoolProfile}
+      />
+
       <form onSubmit={onStaffSubmit} className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm">
         <h2 className="text-lg font-bold">Staff PIN Accounts</h2>
         <input value={staffName} onChange={(e) => setStaffName(e.target.value)} className="field" placeholder="Staff full name" />
@@ -131,6 +138,64 @@ export default function AdminStaffPage() {
 
       <SafetySchedulersCard />
     </div>
+  );
+}
+
+function RetentionPolicyForm({
+  retentionDays,
+  onSave,
+}: {
+  retentionDays: LogRetentionDays;
+  onSave: (input: { log_retention_days: LogRetentionDays }) => Promise<unknown>;
+}) {
+  const [days, setDays] = useState<LogRetentionDays>(retentionDays);
+  const [saving, setSaving] = useState(false);
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    tapHaptic();
+    setSaving(true);
+    try {
+      await onSave({ log_retention_days: days });
+    } catch {
+      // Toast is shown by the data layer.
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={onSubmit}
+      className="space-y-3 rounded-[1.5rem] bg-white p-4 shadow-sm"
+    >
+      <div className="flex items-center gap-2">
+        <Shield className="h-5 w-5 text-[#3B0764]" />
+        <h2 className="text-lg font-bold">Data Privacy & Log Retention Policy</h2>
+      </div>
+      <p className="text-sm text-muted">
+        Daily scan logs, crèche care logs, and bus GPS history are deleted automatically
+        after this window. Student profiles stay on the register.
+      </p>
+      <label className="block space-y-1">
+        <span className="text-sm font-semibold">Keep sensitive child logs for</span>
+        <select
+          value={days}
+          onChange={(event) => setDays(Number(event.target.value) === 30 ? 30 : 14)}
+          className="field"
+        >
+          <option value={14}>14 Days (default)</option>
+          <option value={30}>30 Days</option>
+        </select>
+      </label>
+      <button
+        type="submit"
+        disabled={saving}
+        className="tap w-full rounded-2xl bg-[#3B0764] font-semibold text-white disabled:opacity-60"
+      >
+        {saving ? "Saving…" : "Save retention policy"}
+      </button>
+    </form>
   );
 }
 

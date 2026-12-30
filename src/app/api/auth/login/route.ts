@@ -8,6 +8,7 @@ import {
   toSessionUser,
   type SessionPayload,
 } from "@/lib/auth";
+import { normalizePhone } from "@/lib/format";
 import { findParentLogin, findStaffForLogin } from "@/lib/server-db";
 
 export async function POST(request: Request) {
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
 
     let payload: SessionPayload;
     if (role === "parent") {
-      const phone = String(body.parent_whatsapp ?? "").trim();
+      const phone = normalizePhone(String(body.parent_whatsapp ?? "").trim());
       if (!phone) throw new ApiError("Enter the parent WhatsApp number.");
       const parent = await findParentLogin(phone);
       if (!parent) {
